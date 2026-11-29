@@ -1,0 +1,760 @@
+import 'package:flutter/material.dart';
+import 'package:sqflite/sqflite.dart';
+import 'package:path/path.dart' as p;
+import 'package:intl/intl.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await FarmDatabase.instance.database;
+  runApp(const NMDairyFarmApp());
+}
+
+class NMDairyFarmApp extends StatelessWidget {
+  const NMDairyFarmApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      title: 'NM Dairy Farm',
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData(
+        colorScheme: ColorScheme.fromSeed(seedColor: Colors.green),
+        useMaterial3: true,
+        fontFamily: 'Roboto',
+      ),
+      home: const HomePage(),
+    );
+  }
+}
+
+class FarmDatabase {
+  FarmDatabase._();
+  static final FarmDatabase instance = FarmDatabase._();
+  Database? _db;
+
+  Future<Database> get database async {
+    if (_db != null) return _db!;
+    final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
+    _db = await openDatabase(
+      dbPath,
+      version: 2,
+      onCreate: (db, version) async {
+        await db.execute('''
+          CREATE TABLE animals(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tag TEXT NOT NULL,
+            name TEXT,
+            breed TEXT,
+            sex TEXT,
+            birthDate TEXT,
+            notes TEXT,
+            createdAt TEXT NOT NULL
+          )
+        ''');
+        await _createWeightTable(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          await _createWeightTable(db);
+        }
+      },
+    );
+    return _db!;
+  }
+
+  Future<void> _createWeightTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS weight_records(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        animalId INTEGER NOT NULL,
+        weight REAL NOT NULL,
+        weightDate TEXT NOT NULL,
+        notes TEXT,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<List<Map<String, Object?>>> getAnimals() async {
+    final db = await database;
+    return db.rawQuery('''
+      SELECT animals.*,
+        (SELECT weight FROM weight_records
+          WHERE animalId = animals.id
+          ORDER BY weightDate DESC, id DESC LIMIT 1) AS currentWeight,
+        (SELECT weightDate FROM weight_records
+          WHERE animalId = animals.id
+          ORDER BY weightDate DESC, id DESC LIMIT 1) AS currentWeightDate
+      FROM animals
+      ORDER BY animals.id DESC
+    ''');
+  }
+
+  Future<int> addAnimal({
+    required String tag,
+    required String name,
+    required String breed,
+    required String sex,
+    required String birthDate,
+    required String notes,
+    double? initialWeight,
+  }) async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final animalId = await txn.insert('animals', {
+        'tag': tag,
+        'name': name,
+        'breed': breed,
+        'sex': sex,
+        'birthDate': birthDate,
+        'notes': notes,
+        'createdAt': DateTime.now().toIso8601String(),
+      });
+      if (initialWeight != null) {
+        final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
+        await txn.insert('weight_records', {
+          'animalId': animalId,
+          'weight': initialWeight,
+          'weightDate': today,
+          'notes': 'গরুর তথ্য যোগ করার সময়ের প্রাথমিক ওজন',
+          'createdAt': DateTime.now().toIso8601String(),
+        });
+      }
+      return animalId;
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getWeightRecords(int animalId) async {
+    final db = await database;
+    return db.query(
+      'weight_records',
+      where: 'animalId = ?',
+      whereArgs: [animalId],
+      orderBy: 'weightDate DESC, id DESC',
+    );
+  }
+
+  Future<void> addWeightRecord({
+    required int animalId,
+    required double weight,
+    required String weightDate,
+    required String notes,
+  }) async {
+    final db = await database;
+    await db.insert('weight_records', {
+      'animalId': animalId,
+      'weight': weight,
+      'weightDate': weightDate,
+      'notes': notes,
+      'createdAt': DateTime.now().toIso8601String(),
+    });
+  }
+
+  Future<void> deleteWeightRecord(int id) async {
+    final db = await database;
+    await db.delete('weight_records', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> deleteAnimal(int id) async {
+    final db = await database;
+    await db.transaction((txn) async {
+      await txn.delete('weight_records', where: 'animalId = ?', whereArgs: [id]);
+      await txn.delete('animals', where: 'id = ?', whereArgs: [id]);
+    });
+  }
+}
+
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  int _tab = 0;
+
+  @override
+  Widget build(BuildContext context) {
+    final pages = [
+      const AnimalPage(),
+      const PlaceholderPage(title: 'খাদ্য ব্যবস্থাপনা', detail: 'পরবর্তী সংস্করণে খাদ্য ও রেশন হিসাব যোগ করা হবে।'),
+      const PlaceholderPage(title: 'দুধের হিসাব', detail: 'পরবর্তী সংস্করণে দৈনিক দুধ উৎপাদনের হিসাব যোগ করা হবে।'),
+      const PlaceholderPage(title: 'চিকিৎসা ও প্রজনন', detail: 'পরবর্তী সংস্করণে চিকিৎসা, টিকা, হিট ও গর্ভধারণের রেকর্ড যোগ করা হবে।'),
+    ];
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('NM Dairy Farm'),
+        centerTitle: true,
+      ),
+      body: pages[_tab],
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (value) => setState(() => _tab = value),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.pets), label: 'গরু'),
+          NavigationDestination(icon: Icon(Icons.grass), label: 'খাদ্য'),
+          NavigationDestination(icon: Icon(Icons.water_drop), label: 'দুধ'),
+          NavigationDestination(icon: Icon(Icons.medical_services), label: 'রেকর্ড'),
+        ],
+      ),
+    );
+  }
+}
+
+class AnimalPage extends StatefulWidget {
+  const AnimalPage({super.key});
+  @override
+  State<AnimalPage> createState() => _AnimalPageState();
+}
+
+class _AnimalPageState extends State<AnimalPage> {
+  late Future<List<Map<String, Object?>>> _animals;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  void _refresh() {
+    _animals = FarmDatabase.instance.getAnimals();
+  }
+
+  Future<void> _openAddForm() async {
+    final added = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => const AddAnimalPage()),
+    );
+    if (added == true && mounted) setState(_refresh);
+  }
+
+  Future<void> _openAnimal(Map<String, Object?> animal) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => AnimalDetailsPage(animal: animal)),
+    );
+    if (mounted) setState(_refresh);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(14),
+            child: Image.asset(
+              'assets/green_grass.png',
+              height: 112,
+              width: double.infinity,
+              fit: BoxFit.cover,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: const [
+                        Text('খামারের প্রাণী', style: TextStyle(fontSize: 14)),
+                        SizedBox(height: 6),
+                        Text('তথ্য ও ওজনের ইতিহাস', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton.icon(
+                onPressed: _openAddForm,
+                icon: const Icon(Icons.add),
+                label: const Text('নতুন গরু'),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: FutureBuilder<List<Map<String, Object?>>>(
+            future: _animals,
+            builder: (context, snapshot) {
+              if (snapshot.connectionState == ConnectionState.waiting) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (snapshot.hasError) {
+                return Center(child: Text('তথ্য দেখাতে সমস্যা হয়েছে: ${snapshot.error}'));
+              }
+              final animals = snapshot.data ?? [];
+              if (animals.isEmpty) {
+                return const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text(
+                      'এখনো কোনো গরুর তথ্য যোগ করা হয়নি।\n“নতুন গরু” বাটনে চাপ দিয়ে শুরু করুন।',
+                      textAlign: TextAlign.center,
+                    ),
+                  ),
+                );
+              }
+              return ListView.separated(
+                padding: const EdgeInsets.all(12),
+                itemCount: animals.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 6),
+                itemBuilder: (context, index) {
+                  final a = animals[index];
+                  final tag = (a['tag'] ?? '').toString();
+                  final name = (a['name'] ?? '').toString();
+                  final currentWeight = a['currentWeight'] as num?;
+                  final currentWeightText = currentWeight == null
+                      ? 'ওজন যোগ করা হয়নি'
+                      : 'বর্তমান ওজন: ${currentWeight.toStringAsFixed(1)} কেজি';
+                  return Card(
+                    child: ListTile(
+                      onTap: () => _openAnimal(a),
+                      leading: const CircleAvatar(child: Icon(Icons.pets)),
+                      title: Text(name.isEmpty ? 'ট্যাগ: $tag' : name),
+                      subtitle: Text(
+                        'ট্যাগ: $tag  •  ${(a['breed'] ?? 'জাত উল্লেখ নেই')}  •  ${(a['sex'] ?? '')}\n$currentWeightText',
+                      ),
+                      isThreeLine: true,
+                      trailing: IconButton(
+                        tooltip: 'মুছুন',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('তথ্য মুছবেন?'),
+                              content: const Text('এই গরুর তথ্যের সঙ্গে তার সব ওজনের ইতিহাসও মুছে যাবে।'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('না')),
+                                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('হ্যাঁ, মুছুন')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) {
+                            await FarmDatabase.instance.deleteAnimal(a['id'] as int);
+                            if (mounted) setState(_refresh);
+                          }
+                        },
+                      ),
+                    ),
+                  );
+                },
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class AddAnimalPage extends StatefulWidget {
+  const AddAnimalPage({super.key});
+  @override
+  State<AddAnimalPage> createState() => _AddAnimalPageState();
+}
+
+class _AddAnimalPageState extends State<AddAnimalPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _tag = TextEditingController();
+  final _name = TextEditingController();
+  final _breed = TextEditingController();
+  final _birth = TextEditingController();
+  final _initialWeight = TextEditingController();
+  final _notes = TextEditingController();
+  String _sex = 'মাদি';
+
+  @override
+  void dispose() {
+    _tag.dispose();
+    _name.dispose();
+    _breed.dispose();
+    _birth.dispose();
+    _initialWeight.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    final weightText = _initialWeight.text.trim().replaceAll(',', '.');
+    final initialWeight = weightText.isEmpty ? null : double.parse(weightText);
+    await FarmDatabase.instance.addAnimal(
+      tag: _tag.text.trim(),
+      name: _name.text.trim(),
+      breed: _breed.text.trim(),
+      sex: _sex,
+      birthDate: _birth.text.trim(),
+      notes: _notes.text.trim(),
+      initialWeight: initialWeight,
+    );
+    if (mounted) Navigator.pop(context, true);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('নতুন গরুর তথ্য')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text('এই সংস্করণে গরুর ছবি সংরক্ষণের কোনো ব্যবস্থা নেই।', style: TextStyle(color: Colors.green)),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _tag,
+              decoration: const InputDecoration(labelText: 'ট্যাগ নম্বর *', border: OutlineInputBorder()),
+              validator: (v) => (v == null || v.trim().isEmpty) ? 'ট্যাগ নম্বর দিন' : null,
+            ),
+            const SizedBox(height: 12),
+            TextFormField(controller: _name, decoration: const InputDecoration(labelText: 'গরুর নাম', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            TextFormField(controller: _breed, decoration: const InputDecoration(labelText: 'জাত', border: OutlineInputBorder())),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _sex,
+              decoration: const InputDecoration(labelText: 'লিঙ্গ', border: OutlineInputBorder()),
+              items: const [
+                DropdownMenuItem(value: 'মাদি', child: Text('মাদি')),
+                DropdownMenuItem(value: 'পুরুষ', child: Text('পুরুষ')),
+              ],
+              onChanged: (v) => setState(() => _sex = v ?? 'মাদি'),
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _birth,
+              readOnly: true,
+              decoration: const InputDecoration(labelText: 'জন্মতারিখ (ঐচ্ছিক)', border: OutlineInputBorder(), suffixIcon: Icon(Icons.calendar_month)),
+              onTap: () async {
+                final date = await showDatePicker(
+                  context: context,
+                  firstDate: DateTime(1990),
+                  lastDate: DateTime.now(),
+                  initialDate: DateTime.now(),
+                );
+                if (date != null) _birth.text = DateFormat('yyyy-MM-dd').format(date);
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _initialWeight,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'বর্তমান ওজন কেজিতে (ঐচ্ছিক)', border: OutlineInputBorder(), suffixText: 'কেজি'),
+              validator: (v) {
+                if (v == null || v.trim().isEmpty) return null;
+                final value = double.tryParse(v.trim().replaceAll(',', '.'));
+                if (value == null || value <= 0) return 'সঠিক ওজন লিখুন';
+                return null;
+              },
+            ),
+            const SizedBox(height: 12),
+            TextFormField(controller: _notes, maxLines: 3, decoration: const InputDecoration(labelText: 'অন্যান্য তথ্য', border: OutlineInputBorder())),
+            const SizedBox(height: 20),
+            FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('সংরক্ষণ করুন')),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class AnimalDetailsPage extends StatefulWidget {
+  final Map<String, Object?> animal;
+  const AnimalDetailsPage({super.key, required this.animal});
+
+  @override
+  State<AnimalDetailsPage> createState() => _AnimalDetailsPageState();
+}
+
+class _AnimalDetailsPageState extends State<AnimalDetailsPage> {
+  late Future<List<Map<String, Object?>>> _records;
+
+  int get _animalId => widget.animal['id'] as int;
+
+  @override
+  void initState() {
+    super.initState();
+    _refresh();
+  }
+
+  void _refresh() {
+    _records = FarmDatabase.instance.getWeightRecords(_animalId);
+  }
+
+  Future<void> _addWeight() async {
+    final saved = await Navigator.push<bool>(
+      context,
+      MaterialPageRoute(builder: (_) => AddWeightPage(animalId: _animalId)),
+    );
+    if (saved == true && mounted) setState(_refresh);
+  }
+
+  String _dateText(String value) {
+    final date = DateTime.tryParse(value);
+    return date == null ? value : DateFormat('dd-MM-yyyy').format(date);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final name = (widget.animal['name'] ?? '').toString();
+    final tag = (widget.animal['tag'] ?? '').toString();
+    return Scaffold(
+      appBar: AppBar(title: Text(name.isEmpty ? 'গরু: $tag' : name)),
+      floatingActionButton: FloatingActionButton.extended(
+        onPressed: _addWeight,
+        icon: const Icon(Icons.add),
+        label: const Text('ওজন যোগ করুন'),
+      ),
+      body: FutureBuilder<List<Map<String, Object?>>>(
+        future: _records,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return Center(child: Text('ওজনের তথ্য দেখাতে সমস্যা হয়েছে: ${snapshot.error}'));
+          }
+          final records = snapshot.data ?? [];
+          final ascending = records.reversed.toList();
+          final latestWeight = records.isEmpty ? null : (records.first['weight'] as num).toDouble();
+          double? dailyGain;
+          double? totalGain;
+          int? daysBetween;
+          if (ascending.length >= 2) {
+            final first = ascending.first;
+            final last = ascending.last;
+            final firstDate = DateTime.tryParse((first['weightDate'] ?? '').toString());
+            final lastDate = DateTime.tryParse((last['weightDate'] ?? '').toString());
+            if (firstDate != null && lastDate != null) {
+              daysBetween = lastDate.difference(firstDate).inDays;
+              totalGain = (last['weight'] as num).toDouble() - (first['weight'] as num).toDouble();
+              if (daysBetween > 0) dailyGain = totalGain / daysBetween;
+            }
+          }
+
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 90),
+            children: [
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(name.isEmpty ? 'ট্যাগ: $tag' : name, style: Theme.of(context).textTheme.titleLarge),
+                      const SizedBox(height: 8),
+                      Text('ট্যাগ: $tag'),
+                      Text('জাত: ${(widget.animal['breed'] ?? 'উল্লেখ নেই')}'),
+                      Text('লিঙ্গ: ${(widget.animal['sex'] ?? 'উল্লেখ নেই')}'),
+                      if ((widget.animal['birthDate'] ?? '').toString().isNotEmpty)
+                        Text('জন্মতারিখ: ${_dateText(widget.animal['birthDate'].toString())}'),
+                      if ((widget.animal['notes'] ?? '').toString().isNotEmpty)
+                        Text('অন্যান্য তথ্য: ${widget.animal['notes']}'),
+                    ],
+                  ),
+                ),
+              ),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text('ওজনের সারসংক্ষেপ', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                      const SizedBox(height: 10),
+                      Text(
+                        latestWeight == null ? 'বর্তমান ওজন: রেকর্ড নেই' : 'বর্তমান ওজন: ${latestWeight.toStringAsFixed(1)} কেজি',
+                        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.green),
+                      ),
+                      if (records.isNotEmpty) Text('সর্বশেষ মাপার তারিখ: ${_dateText(records.first['weightDate'].toString())}'),
+                      const SizedBox(height: 8),
+                      if (records.length >= 2 && daysBetween != null && daysBetween! > 0) ...[
+                        Text('প্রথম থেকে সর্বশেষ ওজনের পরিবর্তন: ${totalGain! >= 0 ? '+' : ''}${totalGain!.toStringAsFixed(1)} কেজি'),
+                        Text('সময়: $daysBetween দিন'),
+                        Text('দৈনিক গড় ওজন বৃদ্ধি: ${(dailyGain! * 1000).toStringAsFixed(0)} গ্রাম/দিন'),
+                      ] else
+                        const Text('দৈনিক গড় বৃদ্ধি দেখতে অন্তত দুইটি ভিন্ন তারিখের ওজন যোগ করুন।'),
+                      const SizedBox(height: 4),
+                      const Text('নোট: হিসাবটি প্রথম ও সর্বশেষ রেকর্ডের পার্থক্য থেকে করা হয়।'),
+                    ],
+                  ),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(4, 12, 4, 8),
+                child: Text('ওজনের ইতিহাস', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              ),
+              if (records.isEmpty)
+                const Card(child: Padding(padding: EdgeInsets.all(18), child: Text('এখনো কোনো ওজনের রেকর্ড নেই। “ওজন যোগ করুন” বাটনে চাপ দিন।')))
+              else
+                ...records.map((record) {
+                  final weight = (record['weight'] as num).toDouble();
+                  final note = (record['notes'] ?? '').toString();
+                  return Card(
+                    child: ListTile(
+                      leading: const CircleAvatar(child: Icon(Icons.monitor_weight_outlined)),
+                      title: Text('${weight.toStringAsFixed(1)} কেজি'),
+                      subtitle: Text('${_dateText(record['weightDate'].toString())}${note.isEmpty ? '' : '\n$note'}'),
+                      isThreeLine: note.isNotEmpty,
+                      trailing: IconButton(
+                        tooltip: 'এই রেকর্ড মুছুন',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          final ok = await showDialog<bool>(
+                            context: context,
+                            builder: (context) => AlertDialog(
+                              title: const Text('ওজনের রেকর্ড মুছবেন?'),
+                              content: const Text('শুধু এই ওজনের রেকর্ডটি মুছে যাবে।'),
+                              actions: [
+                                TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('না')),
+                                FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('মুছুন')),
+                              ],
+                            ),
+                          );
+                          if (ok == true) {
+                            await FarmDatabase.instance.deleteWeightRecord(record['id'] as int);
+                            if (mounted) setState(_refresh);
+                          }
+                        },
+                      ),
+                    ),
+                  );
+                }),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class AddWeightPage extends StatefulWidget {
+  final int animalId;
+  const AddWeightPage({super.key, required this.animalId});
+
+  @override
+  State<AddWeightPage> createState() => _AddWeightPageState();
+}
+
+class _AddWeightPageState extends State<AddWeightPage> {
+  final _formKey = GlobalKey<FormState>();
+  final _weight = TextEditingController();
+  final _notes = TextEditingController();
+  DateTime _selectedDate = DateTime.now();
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    _weight.dispose();
+    _notes.dispose();
+    super.dispose();
+  }
+
+  Future<void> _chooseDate() async {
+    final date = await showDatePicker(
+      context: context,
+      firstDate: DateTime(1990),
+      lastDate: DateTime.now(),
+      initialDate: _selectedDate,
+    );
+    if (date != null) setState(() => _selectedDate = date);
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate()) return;
+    setState(() => _saving = true);
+    try {
+      final weight = double.parse(_weight.text.trim().replaceAll(',', '.'));
+      await FarmDatabase.instance.addWeightRecord(
+        animalId: widget.animalId,
+        weight: weight,
+        weightDate: DateFormat('yyyy-MM-dd').format(_selectedDate),
+        notes: _notes.text.trim(),
+      );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('সংরক্ষণ করা যায়নি: $e')));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('নতুন ওজনের রেকর্ড')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            TextFormField(
+              controller: _weight,
+              autofocus: true,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'ওজন *', hintText: 'যেমন: 145.5', suffixText: 'কেজি', border: OutlineInputBorder()),
+              validator: (v) {
+                final value = double.tryParse((v ?? '').trim().replaceAll(',', '.'));
+                if (value == null || value <= 0) return 'সঠিক ওজন লিখুন';
+                return null;
+              },
+            ),
+            const SizedBox(height: 14),
+            OutlinedButton.icon(
+              onPressed: _chooseDate,
+              icon: const Icon(Icons.calendar_month),
+              label: Text('ওজন মাপার তারিখ: ${DateFormat('dd-MM-yyyy').format(_selectedDate)}'),
+            ),
+            const SizedBox(height: 14),
+            TextFormField(
+              controller: _notes,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'মন্তব্য (ঐচ্ছিক)', hintText: 'যেমন: সকালে খাবারের আগে ওজন', border: OutlineInputBorder()),
+            ),
+            const SizedBox(height: 20),
+            FilledButton.icon(
+              onPressed: _saving ? null : _save,
+              icon: const Icon(Icons.save),
+              label: Text(_saving ? 'সংরক্ষণ হচ্ছে...' : 'ওজন সংরক্ষণ করুন'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class PlaceholderPage extends StatelessWidget {
+  final String title;
+  final String detail;
+  const PlaceholderPage({super.key, required this.title, required this.detail});
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.construction, size: 48),
+            const SizedBox(height: 12),
+            Text(title, style: Theme.of(context).textTheme.titleLarge),
+            const SizedBox(height: 8),
+            Text(detail, textAlign: TextAlign.center),
+          ],
+        ),
+      ),
+    );
+  }
+}
