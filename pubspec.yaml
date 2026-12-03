@@ -17,9 +17,17 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.14.4
 
 flutter:
   uses-material-design: true
 
   assets:
     - assets/green_grass.png
+    - assets/nm_farm_icon.png
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/nm_farm_icon.png"
+  min_sdk_android: 21
