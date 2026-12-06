@@ -168,6 +168,100 @@ class FarmDatabase {
     ''');
   }
 
+  Future<Map<String, dynamic>> exportForSync() async {
+    final db = await database;
+    return db.transaction((txn) async {
+      final animals = await txn.query('animals');
+      final animalKeys = <int, String>{};
+      for (final a in animals) {
+        animalKeys[a['id'] as int] = (a['syncKey'] ?? '').toString();
+      }
+      Future<List<Map<String, Object?>>> children(String table) async {
+        final rows = await txn.query(table);
+        return rows.map((row) {
+          final item = Map<String, Object?>.from(row);
+          final animalId = item.remove('animalId');
+          if (animalId != null) item['animalSyncKey'] = animalKeys[animalId as int];
+          item.remove('id');
+          return item;
+        }).toList();
+      }
+      return {
+        'format': 'nm-farm-sync-v1',
+        'animals': animals.map((a) {
+          final item = Map<String, Object?>.from(a)..remove('id');
+          return item;
+        }).toList(),
+        'weight_records': await children('weight_records'),
+        'feed_records': await children('feed_records'),
+        'milk_records': await children('milk_records'),
+        'health_records': await children('health_records'),
+        'finance_records': await children('finance_records'),
+      };
+    });
+  }
+
+  Future<int> importForSync(Map<String, dynamic> payload) async {
+    if (payload['format'] != 'nm-farm-sync-v1') {
+      throw const FormatException('অচেনা Sync ফাইল/ডেটা');
+    }
+    final db = await database;
+    var changed = 0;
+    await db.transaction((txn) async {
+      final animalIdByKey = <String, int>{};
+      final incomingAnimals = (payload['animals'] as List? ?? const []);
+      for (final raw in incomingAnimals) {
+        final row = Map<String, Object?>.from(raw as Map);
+        final key = row['syncKey']?.toString();
+        if (key == null || key.isEmpty) continue;
+        row.remove('id');
+        final found = await txn.query('animals', columns: ['id'],
+            where: 'syncKey = ?', whereArgs: [key], limit: 1);
+        int localId;
+        if (found.isEmpty) {
+          localId = await txn.insert('animals', row);
+          changed++;
+        } else {
+          localId = found.first['id'] as int;
+          await txn.update('animals', row, where: 'id = ?', whereArgs: [localId]);
+        }
+        animalIdByKey[key] = localId;
+      }
+
+      Future<void> mergeChildren(String table) async {
+        final incoming = (payload[table] as List? ?? const []);
+        for (final raw in incoming) {
+          final row = Map<String, Object?>.from(raw as Map);
+          final key = row['syncKey']?.toString();
+          if (key == null || key.isEmpty) continue;
+          final animalKey = row.remove('animalSyncKey')?.toString();
+          if (animalKey != null) {
+            final localAnimalId = animalIdByKey[animalKey];
+            if (localAnimalId == null) continue;
+            row['animalId'] = localAnimalId;
+          }
+          row.remove('id');
+          final found = await txn.query(table, columns: ['id'],
+              where: 'syncKey = ?', whereArgs: [key], limit: 1);
+          if (found.isEmpty) {
+            await txn.insert(table, row);
+            changed++;
+          } else {
+            await txn.update(table, row,
+                where: 'id = ?', whereArgs: [found.first['id']]);
+          }
+        }
+      }
+
+      await mergeChildren('weight_records');
+      await mergeChildren('feed_records');
+      await mergeChildren('milk_records');
+      await mergeChildren('health_records');
+      await mergeChildren('finance_records');
+    });
+    return changed;
+  }
+
   Future<List<Map<String, Object?>>> getAnimals() async {
     final db = await database;
     return db.rawQuery('''
