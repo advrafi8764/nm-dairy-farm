@@ -37,7 +37,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -52,11 +52,11 @@ class FarmDatabase {
           )
         ''');
         await _createWeightTable(db);
+        await _createFeedTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
-        if (oldVersion < 2) {
-          await _createWeightTable(db);
-        }
+        if (oldVersion < 2) await _createWeightTable(db);
+        if (oldVersion < 3) await _createFeedTable(db);
       },
     );
     return _db!;
@@ -69,6 +69,20 @@ class FarmDatabase {
         animalId INTEGER NOT NULL,
         weight REAL NOT NULL,
         weightDate TEXT NOT NULL,
+        notes TEXT,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createFeedTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS feed_records(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        feedName TEXT NOT NULL,
+        quantityKg REAL NOT NULL,
+        cost REAL NOT NULL DEFAULT 0,
+        feedDate TEXT NOT NULL,
         notes TEXT,
         createdAt TEXT NOT NULL
       )
@@ -177,7 +191,7 @@ class _HomePageState extends State<HomePage> {
   Widget build(BuildContext context) {
     final pages = [
       const AnimalPage(),
-      const PlaceholderPage(title: 'খাদ্য ব্যবস্থাপনা', detail: 'পরবর্তী সংস্করণে খাদ্য ও রেশন হিসাব যোগ করা হবে।'),
+      const FeedManagementPage(),
       const PlaceholderPage(title: 'দুধের হিসাব', detail: 'পরবর্তী সংস্করণে দৈনিক দুধ উৎপাদনের হিসাব যোগ করা হবে।'),
       const PlaceholderPage(title: 'চিকিৎসা ও প্রজনন', detail: 'পরবর্তী সংস্করণে চিকিৎসা, টিকা, হিট ও গর্ভধারণের রেকর্ড যোগ করা হবে।'),
     ];
@@ -732,6 +746,94 @@ class _AddWeightPageState extends State<AddWeightPage> {
       ),
     );
   }
+}
+
+class FeedManagementPage extends StatefulWidget {
+  const FeedManagementPage({super.key});
+  @override
+  State<FeedManagementPage> createState() => _FeedManagementPageState();
+}
+
+class _FeedManagementPageState extends State<FeedManagementPage> {
+  late Future<List<Map<String, Object?>>> _records;
+  final _name = TextEditingController();
+  final _quantity = TextEditingController();
+  final _cost = TextEditingController();
+  final _notes = TextEditingController();
+  DateTime _date = DateTime.now();
+
+  @override
+  void initState() { super.initState(); _refresh(); }
+  @override
+  void dispose() { _name.dispose(); _quantity.dispose(); _cost.dispose(); _notes.dispose(); super.dispose(); }
+  void _refresh() {
+    _records = FarmDatabase.instance.database.then((db) => db.query('feed_records', orderBy: 'feedDate DESC, id DESC'));
+  }
+
+  Future<void> _add() async {
+    _name.clear(); _quantity.clear(); _cost.clear(); _notes.clear(); _date = DateTime.now();
+    final saved = await showModalBottomSheet<bool>(
+      context: context, isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(builder: (context, setSheet) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 18, 16, MediaQuery.of(context).viewInsets.bottom + 18),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('খাদ্যের রেকর্ড যোগ করুন', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          TextField(controller: _name, decoration: const InputDecoration(labelText: 'খাদ্যের নাম', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _quantity, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'পরিমাণ (কেজি)', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _cost, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'খরচ (টাকা, ঐচ্ছিক)', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _notes, maxLines: 2, decoration: const InputDecoration(labelText: 'মন্তব্য', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(onPressed: () async {
+            final d = await showDatePicker(context: context, firstDate: DateTime(1990), lastDate: DateTime.now(), initialDate: _date);
+            if (d != null) setSheet(() => _date = d);
+          }, icon: const Icon(Icons.calendar_month), label: Text(DateFormat('dd-MM-yyyy').format(_date))),
+          const SizedBox(height: 10),
+          FilledButton(onPressed: () async {
+            final q = double.tryParse(_quantity.text.trim().replaceAll(',', '.'));
+            final c = _cost.text.trim().isEmpty ? 0.0 : double.tryParse(_cost.text.trim().replaceAll(',', '.'));
+            if (_name.text.trim().isEmpty || q == null || q <= 0 || c == null || c < 0) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('খাদ্যের নাম ও সঠিক পরিমাণ দিন; খরচ শূন্য বা বেশি হতে হবে।')));
+              return;
+            }
+            final db = await FarmDatabase.instance.database;
+            await db.insert('feed_records', {'feedName': _name.text.trim(), 'quantityKg': q, 'cost': c, 'feedDate': DateFormat('yyyy-MM-dd').format(_date), 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String()});
+            if (sheet.mounted) Navigator.pop(sheet, true);
+          }, child: const Text('সংরক্ষণ করুন')),
+        ])),
+      )),
+    );
+    if (saved == true && mounted) setState(_refresh);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('খাদ্য যোগ করুন')),
+    body: Column(children: [
+      const Padding(padding: EdgeInsets.all(16), child: Card(child: ListTile(leading: Icon(Icons.grass, size: 34), title: Text('খাদ্য ব্যবস্থাপনা'), subtitle: Text('খাদ্যের নাম, পরিমাণ, তারিখ ও খরচ সংরক্ষণ করুন।')))),
+      Expanded(child: FutureBuilder<List<Map<String, Object?>>>(future: _records, builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text('তথ্য লোড হয়নি: ${snap.error}'));
+        final rows = snap.data ?? [];
+        if (rows.isEmpty) return const Center(child: Text('এখনো খাদ্যের রেকর্ড নেই।\n“খাদ্য যোগ করুন” চাপুন।', textAlign: TextAlign.center));
+        final total = rows.fold<double>(0, (v, r) => v + ((r['cost'] as num?)?.toDouble() ?? 0));
+        return Column(children: [
+          Padding(padding: const EdgeInsets.all(12), child: Text('মোট রেকর্ড: ${rows.length}  |  মোট খরচ: ${total.toStringAsFixed(2)} টাকা')),
+          Expanded(child: ListView.builder(padding: const EdgeInsets.only(bottom: 90), itemCount: rows.length, itemBuilder: (context, i) {
+            final r = rows[i]; final d = DateTime.tryParse(r['feedDate'].toString());
+            final date = d == null ? r['feedDate'].toString() : DateFormat('dd-MM-yyyy').format(d);
+            return Card(child: ListTile(leading: const CircleAvatar(child: Icon(Icons.grass)), title: Text(r['feedName'].toString()), subtitle: Text('$date • ${(r['quantityKg'] as num).toStringAsFixed(2)} কেজি • ${((r['cost'] as num?) ?? 0).toStringAsFixed(2)} টাকা'), trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+              final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('রেকর্ড মুছবেন?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছুন'))]));
+              if (yes == true) { final db = await FarmDatabase.instance.database; await db.delete('feed_records', where: 'id = ?', whereArgs: [r['id']]); if (mounted) setState(_refresh); }
+            })));
+          }))
+        ]);
+      }))
+    ]),
+  );
 }
 
 class PlaceholderPage extends StatelessWidget {
