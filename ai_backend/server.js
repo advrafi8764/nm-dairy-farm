@@ -42,11 +42,11 @@ app.post("/api/farm-analysis", async (req, res) => {
       "স্বাস্থ্য বিষয়ে রোগ নির্ণয় বা ওষুধের প্রেসক্রিপশন দেবেন না; জরুরি লক্ষণে পশুচিকিৎসকের পরামর্শ নিতে বলুন।",
       "খাদ্য/রেশন বিষয়ে সুনির্দিষ্ট পুষ্টি-তথ্য অনুপস্থিত থাকলে নিশ্চিত সিদ্ধান্ত দেবেন না।",
       "ব্যক্তিগত বা কর্মচারীর অপ্রয়োজনীয় তথ্য পুনরাবৃত্তি করবেন না।"
-    ].join("\\n");
+    ].join("\n");
 
     const input = [
       { role: "user", content: [
-        { type: "input_text", text: `বিশ্লেষণের ধরন: ${reportType}\\nখামারের সারাংশ (JSON): ${JSON.stringify(farmSummary)}\\nপ্রশ্ন: ${question || "প্রযোজ্য নয়"}` }
+        { type: "input_text", text: `বিশ্লেষণের ধরন: ${reportType}\nখামারের সারাংশ (JSON): ${JSON.stringify(farmSummary)}\nপ্রশ্ন: ${question || "প্রযোজ্য নয়"}` }
       ]}
     ];
 
