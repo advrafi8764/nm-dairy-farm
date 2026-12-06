@@ -84,11 +84,17 @@ class FarmDatabase {
     const tables = ['animals', 'weight_records', 'feed_records',
       'milk_records', 'health_records', 'finance_records'];
     for (final table in tables) {
-      await db.execute('ALTER TABLE $table ADD COLUMN syncKey TEXT');
-      final rows = await db.query(table, columns: ['id']);
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      final hasSyncKey = columns.any((column) => column['name'] == 'syncKey');
+      if (!hasSyncKey) {
+        await db.execute('ALTER TABLE $table ADD COLUMN syncKey TEXT');
+      }
+      final rows = await db.query(table, columns: ['id', 'syncKey']);
       for (final row in rows) {
-        await db.update(table, {'syncKey': newSyncKey()},
-            where: 'id = ?', whereArgs: [row['id']]);
+        if (row['syncKey'] == null || (row['syncKey'] as String).isEmpty) {
+          await db.update(table, {'syncKey': newSyncKey()},
+              where: 'id = ?', whereArgs: [row['id']]);
+        }
       }
       await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_${table}_syncKey ON $table(syncKey)');
     }
