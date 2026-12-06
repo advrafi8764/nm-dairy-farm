@@ -57,7 +57,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 8,
+      version: 9,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -78,6 +78,7 @@ class FarmDatabase {
         await _createMilkTable(db);
         await _createHealthTable(db);
         await _createFinanceTable(db);
+        await _createAiQueueTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createWeightTable(db);
@@ -87,6 +88,7 @@ class FarmDatabase {
         if (oldVersion < 6) await _createFinanceTable(db);
         if (oldVersion < 7) await _upgradeSyncKeys(db);
         if (oldVersion < 8) await _upgradeUpdatedAt(db);
+        if (oldVersion < 9) await _createAiQueueTable(db);
       },
     );
     return _db!;
@@ -308,6 +310,43 @@ class FarmDatabase {
       await mergeChildren('finance_records');
     });
     return changed;
+  }
+
+
+  Future<void> _createAiQueueTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS pending_ai_requests(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        payload TEXT NOT NULL,
+        createdAt TEXT NOT NULL,
+        lastError TEXT
+      )
+    ''');
+  }
+
+  Future<int> queueAiRequest(Map<String, dynamic> payload, String error) async {
+    final db = await database;
+    return db.insert('pending_ai_requests', {
+      'payload': jsonEncode(payload),
+      'createdAt': DateTime.now().toIso8601String(),
+      'lastError': error,
+    });
+  }
+
+  Future<List<Map<String, Object?>>> getPendingAiRequests() async {
+    final db = await database;
+    return db.query('pending_ai_requests', orderBy: 'id ASC');
+  }
+
+  Future<void> deletePendingAiRequest(int id) async {
+    final db = await database;
+    await db.delete('pending_ai_requests', where: 'id = ?', whereArgs: [id]);
+  }
+
+  Future<void> updatePendingAiError(int id, String error) async {
+    final db = await database;
+    await db.update('pending_ai_requests', {'lastError': error},
+        where: 'id = ?', whereArgs: [id]);
   }
 
   Future<List<Map<String, Object?>>> getAnimals() async {
@@ -1547,6 +1586,24 @@ class _FarmAiPageState extends State<FarmAiPage> {
     super.dispose();
   }
 
+  Future<Map<String, dynamic>> _postAiPayload(Map<String, dynamic> payload) async {
+    final base = _url.text.trim().replaceFirst(RegExp(r'/$'), '');
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    try {
+      final request = await client.postUrl(Uri.parse(base + '/api/farm-analysis'));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + _token.text.trim());
+      request.write(jsonEncode(payload));
+      final response = await request.close().timeout(const Duration(seconds: 60));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      if (response.statusCode != 200) throw Exception(decoded['error'] ?? 'সার্ভার ত্রুটি');
+      return decoded;
+    } finally {
+      client.close(force: true);
+    }
+  }
+
   Future<void> _analyze(String reportType) async {
     if (_busy) return;
     if (_url.text.trim().isEmpty || _token.text.trim().isEmpty) {
@@ -1558,35 +1615,90 @@ class _FarmAiPageState extends State<FarmAiPage> {
       return;
     }
     setState(() { _busy = true; _result = 'খামারের তথ্য বিশ্লেষণ করা হচ্ছে...'; });
-    HttpClient? client;
     try {
-      final summary = await FarmDatabase.instance.exportForSync();
-      client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
-      final base = _url.text.trim().replaceFirst(RegExp(r'/$'), '');
-      final request = await client.postUrl(Uri.parse(base + '/api/farm-analysis'));
-      request.headers.contentType = ContentType.json;
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + _token.text.trim());
-      request.write(jsonEncode({
+      final payload = <String, dynamic>{
         'reportType': reportType,
-        'farmSummary': summary,
+        'farmSummary': await FarmDatabase.instance.exportForSync(),
         'question': _question.text.trim(),
-      }));
-      final response = await request.close().timeout(const Duration(seconds: 60));
-      final body = await response.transform(utf8.decoder).join();
-      final decoded = jsonDecode(body) as Map<String, dynamic>;
-      if (response.statusCode != 200) {
-        throw Exception(decoded['error'] ?? 'সার্ভার ত্রুটি');
-      }
+      };
+      final decoded = await _postAiPayload(payload);
       if (!mounted) return;
       setState(() => _result = (decoded['analysis'] ?? 'বিশ্লেষণ পাওয়া যায়নি।').toString());
     } catch (e) {
-      if (!mounted) return;
-      setState(() => _result = 'বিশ্লেষণ করা যায়নি: ' + e.toString() +
-          '\nইন্টারনেট ও সার্ভার ঠিকানা পরীক্ষা করে আবার চেষ্টা করুন।');
+      if (e.toString().contains('payload')) {
+        if (mounted) setState(() => _result = 'খামারের তথ্য প্রস্তুত করা যায়নি: $e');
+      } else {
+        // The payload is rebuilt only when data collection succeeds.
+        try {
+          final payload = <String, dynamic>{
+            'reportType': reportType,
+            'farmSummary': await FarmDatabase.instance.exportForSync(),
+            'question': _question.text.trim(),
+          };
+          await FarmDatabase.instance.queueAiRequest(payload, e.toString());
+          if (mounted) setState(() => _result = 'সংযোগ পাওয়া যায়নি। অনুরোধটি ফোনে সংরক্ষণ করা হয়েছে। পরে “জমা অনুরোধ পাঠান” চাপুন.\nকারণ: $e');
+        } catch (queueError) {
+          if (mounted) setState(() => _result = 'অনুরোধ সংরক্ষণ করা যায়নি: $queueError');
+        }
+      }
     } finally {
-      client?.close(force: true);
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _sendQueuedRequests() async {
+    if (_busy) return;
+    if (_url.text.trim().isEmpty || _token.text.trim().isEmpty) {
+      setState(() => _result = 'আগে AI সার্ভারের HTTPS URL এবং Access Token দিন।');
+      return;
+    }
+    setState(() { _busy = true; _result = 'জমা অনুরোধগুলো পাঠানো হচ্ছে...'; });
+    var sent = 0;
+    var failed = 0;
+    try {
+      final pending = await FarmDatabase.instance.getPendingAiRequests();
+      for (final item in pending) {
+        final id = item['id'] as int;
+        try {
+          final payload = jsonDecode(item['payload'].toString()) as Map<String, dynamic>;
+          final decoded = await _postAiPayload(payload);
+          await FarmDatabase.instance.deletePendingAiRequest(id);
+          sent++;
+          if (mounted) setState(() => _result = (decoded['analysis'] ?? 'বিশ্লেষণ পাওয়া যায়নি।').toString());
+        } catch (e) {
+          await FarmDatabase.instance.updatePendingAiError(id, e.toString());
+          failed++;
+        }
+      }
+      final remaining = await FarmDatabase.instance.getPendingAiRequests();
+      if (mounted) setState(() => _result = 'পাঠানো হয়েছে: ' + sent.toString() +
+          'টি। বাকি: ' + remaining.length.toString() + 'টি। ব্যর্থ: ' + failed.toString() + 'টি।');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _showQueue() async {
+    final items = await FarmDatabase.instance.getPendingAiRequests();
+    if (!mounted) return;
+    showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('অফলাইন Queue: ' + items.length.toString() + 'টি'),
+        content: SizedBox(width: double.maxFinite, child: items.isEmpty
+          ? const Text('কোনো অনুরোধ জমা নেই।')
+          : ListView(shrinkWrap: true, children: items.map((item) =>
+              ListTile(title: Text('অনুরোধ • ' + item['createdAt'].toString()),
+                subtitle: Text((item['lastError'] ?? 'পাঠানোর অপেক্ষায়').toString()),
+                trailing: IconButton(icon: const Icon(Icons.delete_outline),
+                  onPressed: () async {
+                    await FarmDatabase.instance.deletePendingAiRequest(item['id'] as int);
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (mounted) _showQueue();
+                  }))).toList())),
+        actions: [TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('বন্ধ করুন'))],
+      ),
+    );
   }
 
   @override
@@ -1620,6 +1732,13 @@ class _FarmAiPageState extends State<FarmAiPage> {
               icon: const Icon(Icons.notifications_active), label: const Text('সমস্যা/সতর্কতা')),
             OutlinedButton.icon(onPressed: _busy ? null : () => _analyze('question'),
               icon: const Icon(Icons.question_answer), label: const Text('প্রশ্ন পাঠান')),
+          ]),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, children: [
+            OutlinedButton.icon(onPressed: _busy ? null : _sendQueuedRequests,
+              icon: const Icon(Icons.cloud_upload), label: const Text('জমা অনুরোধ পাঠান')),
+            TextButton.icon(onPressed: _busy ? null : _showQueue,
+              icon: const Icon(Icons.inbox), label: const Text('Queue দেখুন')),
           ]),
           const SizedBox(height: 16),
           if (_busy) const LinearProgressIndicator(),
