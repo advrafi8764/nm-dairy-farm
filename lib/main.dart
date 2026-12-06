@@ -37,7 +37,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -55,12 +55,14 @@ class FarmDatabase {
         await _createFeedTable(db);
         await _createMilkTable(db);
         await _createHealthTable(db);
+        await _createFinanceTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createWeightTable(db);
         if (oldVersion < 3) await _createFeedTable(db);
         if (oldVersion < 4) await _createMilkTable(db);
         if (oldVersion < 5) await _createHealthTable(db);
+        if (oldVersion < 6) await _createFinanceTable(db);
       },
     );
     return _db!;
@@ -118,6 +120,20 @@ class FarmDatabase {
         title TEXT NOT NULL,
         details TEXT,
         cost REAL NOT NULL DEFAULT 0,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createFinanceTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS finance_records(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        entryType TEXT NOT NULL,
+        category TEXT NOT NULL,
+        amount REAL NOT NULL,
+        entryDate TEXT NOT NULL,
+        description TEXT,
         createdAt TEXT NOT NULL
       )
     ''');
@@ -228,6 +244,7 @@ class _HomePageState extends State<HomePage> {
       const FeedManagementPage(),
       const MilkManagementPage(),
       const HealthManagementPage(),
+      const FinanceManagementPage(),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -243,6 +260,7 @@ class _HomePageState extends State<HomePage> {
           NavigationDestination(icon: Icon(Icons.grass), label: 'খাদ্য'),
           NavigationDestination(icon: Icon(Icons.water_drop), label: 'দুধ'),
           NavigationDestination(icon: Icon(Icons.medical_services), label: 'রেকর্ড'),
+          NavigationDestination(icon: Icon(Icons.account_balance_wallet), label: 'আয়-ব্যয়'),
         ],
       ),
     );
@@ -1110,6 +1128,123 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
         });
       }))
     ])
+  );
+}
+
+class FinanceManagementPage extends StatefulWidget {
+  const FinanceManagementPage({super.key});
+  @override
+  State<FinanceManagementPage> createState() => _FinanceManagementPageState();
+}
+class _FinanceManagementPageState extends State<FinanceManagementPage> {
+  late Future<List<Map<String, Object?>>> _records;
+  String _type = 'ব্যয়';
+  String _category = 'খাদ্য';
+  final _amount = TextEditingController();
+  final _description = TextEditingController();
+  DateTime _date = DateTime.now();
+  static const _incomeCategories = ['দুধ বিক্রি', 'গরু বিক্রি', 'অন্যান্য আয়'];
+  static const _expenseCategories = ['খাদ্য', 'চিকিৎসা', 'শ্রমিক', 'বিদ্যুৎ/পানি', 'পরিবহন', 'অন্যান্য ব্যয়'];
+
+  @override
+  void initState() { super.initState(); _refresh(); }
+  @override
+  void dispose() { _amount.dispose(); _description.dispose(); super.dispose(); }
+  void _refresh() {
+    _records = FarmDatabase.instance.database.then((db) => db.query('finance_records', orderBy: 'entryDate DESC, id DESC'));
+  }
+  String _fmt(Object? raw) {
+    final d = DateTime.tryParse((raw ?? '').toString());
+    return d == null ? (raw ?? '').toString() : DateFormat('dd-MM-yyyy').format(d);
+  }
+  Future<void> _add() async {
+    _type = 'ব্যয়'; _category = _expenseCategories.first;
+    _amount.clear(); _description.clear(); _date = DateTime.now();
+    final saved = await showModalBottomSheet<bool>(
+      context: context, isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(builder: (context, setSheet) {
+        final categories = _type == 'আয়' ? _incomeCategories : _expenseCategories;
+        return Padding(
+          padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+          child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Text('আয় বা ব্যয়ের হিসাব যোগ করুন', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _type, decoration: const InputDecoration(labelText: 'হিসাবের ধরন', border: OutlineInputBorder()),
+              items: const [DropdownMenuItem(value: 'আয়', child: Text('আয়')), DropdownMenuItem(value: 'ব্যয়', child: Text('ব্যয়'))],
+              onChanged: (v) { if (v != null) setSheet(() { _type = v; _category = v == 'আয়' ? _incomeCategories.first : _expenseCategories.first; }); }),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _category, decoration: const InputDecoration(labelText: 'খাত', border: OutlineInputBorder()),
+              items: categories.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+              onChanged: (v) { if (v != null) setSheet(() => _category = v); }),
+            const SizedBox(height: 10),
+            TextField(controller: _amount, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'টাকার পরিমাণ', border: OutlineInputBorder())),
+            const SizedBox(height: 10),
+            TextField(controller: _description, maxLines: 2, decoration: const InputDecoration(labelText: 'বিবরণ (ঐচ্ছিক)', border: OutlineInputBorder())),
+            OutlinedButton.icon(onPressed: () async {
+              final d = await showDatePicker(context: context, firstDate: DateTime(1990), lastDate: DateTime.now(), initialDate: _date);
+              if (d != null) setSheet(() => _date = d);
+            }, icon: const Icon(Icons.calendar_month), label: Text('তারিখ: ${DateFormat('dd-MM-yyyy').format(_date)}')),
+            const SizedBox(height: 10),
+            FilledButton(onPressed: () async {
+              final amount = double.tryParse(_amount.text.trim().replaceAll(',', '.'));
+              if (amount == null || amount <= 0) {
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('সঠিক টাকার পরিমাণ লিখুন।'))); return;
+              }
+              final db = await FarmDatabase.instance.database;
+              await db.insert('finance_records', {
+                'entryType': _type, 'category': _category, 'amount': amount,
+                'entryDate': DateFormat('yyyy-MM-dd').format(_date),
+                'description': _description.text.trim(), 'createdAt': DateTime.now().toIso8601String()
+              });
+              if (sheet.mounted) Navigator.pop(sheet, true);
+            }, child: const Text('সংরক্ষণ করুন'))
+          ])),
+        );
+      }),
+    );
+    if (saved == true && mounted) setState(_refresh);
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('হিসাব যোগ করুন')),
+    body: FutureBuilder<List<Map<String, Object?>>>(future: _records, builder: (context, snap) {
+      if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+      if (snap.hasError) return Center(child: Text('হিসাব লোড হয়নি: ${snap.error}'));
+      final rows = snap.data ?? [];
+      final income = rows.where((r) => r['entryType'] == 'আয়').fold<double>(0, (v, r) => v + (r['amount'] as num).toDouble());
+      final expense = rows.where((r) => r['entryType'] == 'ব্যয়').fold<double>(0, (v, r) => v + (r['amount'] as num).toDouble());
+      return Column(children: [
+        Padding(padding: const EdgeInsets.all(12), child: Column(children: [
+          const ListTile(leading: Icon(Icons.account_balance_wallet, size: 32), title: Text('খামারের আয়-ব্যয়', style: TextStyle(fontWeight: FontWeight.bold)), subtitle: Text('আয়, খরচ ও বর্তমান হিসাবের সারাংশ')),
+          Row(children: [
+            Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(children: [const Text('মোট আয়'), Text('${income.toStringAsFixed(2)} ৳', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green))])))),
+            Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(children: [const Text('মোট ব্যয়'), Text('${expense.toStringAsFixed(2)} ৳', style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.red))])))),
+            Expanded(child: Card(child: Padding(padding: const EdgeInsets.all(10), child: Column(children: [const Text('নিট'), Text('${(income-expense).toStringAsFixed(2)} ৳', style: const TextStyle(fontWeight: FontWeight.bold))])))),
+          ]),
+        ])),
+        Expanded(child: rows.isEmpty ? const Center(child: Text('এখনো কোনো আয়-ব্যয়ের হিসাব নেই।\nহিসাব যোগ করুন চাপুন।', textAlign: TextAlign.center)) : ListView.builder(
+          padding: const EdgeInsets.only(bottom: 90), itemCount: rows.length,
+          itemBuilder: (context, i) {
+            final r = rows[i]; final isIncome = r['entryType'] == 'আয়';
+            final desc = (r['description'] ?? '').toString();
+            return Card(child: ListTile(
+              leading: CircleAvatar(child: Icon(isIncome ? Icons.arrow_downward : Icons.arrow_upward)),
+              title: Text('${r['category']}'),
+              subtitle: Text('${_fmt(r['entryDate'])}${desc.isEmpty ? '' : '\\n$desc'}'),
+              isThreeLine: desc.isNotEmpty,
+              trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                Text('${isIncome ? '+' : '-'}${(r['amount'] as num).toStringAsFixed(2)} ৳', style: TextStyle(fontWeight: FontWeight.bold, color: isIncome ? Colors.green : Colors.red)),
+                IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+                  final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('হিসাব মুছবেন?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছুন'))]));
+                  if (yes == true) { final db = await FarmDatabase.instance.database; await db.delete('finance_records', where: 'id = ?', whereArgs: [r['id']]); if (mounted) setState(_refresh); }
+                })
+              ]),
+            ));
+          })),
+      ]);
+    }),
   );
 }
 
