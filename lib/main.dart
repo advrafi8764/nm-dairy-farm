@@ -494,7 +494,7 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('NM Dairy Farm'),
         centerTitle: true,
-        actions: [IconButton(tooltip: 'Wi-Fi Sync', icon: const Icon(Icons.sync), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LocalSyncPage())))],
+        actions: [IconButton(tooltip: 'AI খামার বিশ্লেষণ', icon: const Icon(Icons.auto_awesome), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmAiPage()))), IconButton(tooltip: 'Wi-Fi Sync', icon: const Icon(Icons.sync), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LocalSyncPage())))],
       ),
       body: pages[_tab],
       bottomNavigationBar: NavigationBar(
@@ -1521,6 +1521,114 @@ class PlaceholderPage extends StatelessWidget {
             Text(detail, textAlign: TextAlign.center),
           ],
         ),
+      ),
+    );
+  }
+}
+
+
+class FarmAiPage extends StatefulWidget {
+  const FarmAiPage({super.key});
+  @override
+  State<FarmAiPage> createState() => _FarmAiPageState();
+}
+
+class _FarmAiPageState extends State<FarmAiPage> {
+  final _url = TextEditingController();
+  final _token = TextEditingController();
+  final _question = TextEditingController();
+  bool _busy = false;
+  String _result = 'AI বিশ্লেষণের জন্য সার্ভারের HTTPS ঠিকানা ও অ্যাক্সেস টোকেন দিন।';
+  @override
+  void dispose() {
+    _url.dispose();
+    _token.dispose();
+    _question.dispose();
+    super.dispose();
+  }
+
+  Future<void> _analyze(String reportType) async {
+    if (_busy) return;
+    if (_url.text.trim().isEmpty || _token.text.trim().isEmpty) {
+      setState(() => _result = 'আগে AI সার্ভারের HTTPS URL এবং Access Token দিন।');
+      return;
+    }
+    if (reportType == 'question' && _question.text.trim().length < 2) {
+      setState(() => _result = 'আপনার প্রশ্ন লিখুন।');
+      return;
+    }
+    setState(() { _busy = true; _result = 'খামারের তথ্য বিশ্লেষণ করা হচ্ছে...'; });
+    HttpClient? client;
+    try {
+      final summary = await FarmDatabase.instance.exportForSync();
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+      final base = _url.text.trim().replaceFirst(RegExp(r'/$'), '');
+      final request = await client.postUrl(Uri.parse(base + '/api/farm-analysis'));
+      request.headers.contentType = ContentType.json;
+      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer ' + _token.text.trim());
+      request.write(jsonEncode({
+        'reportType': reportType,
+        'farmSummary': summary,
+        'question': _question.text.trim(),
+      }));
+      final response = await request.close().timeout(const Duration(seconds: 60));
+      final body = await response.transform(utf8.decoder).join();
+      final decoded = jsonDecode(body) as Map<String, dynamic>;
+      if (response.statusCode != 200) {
+        throw Exception(decoded['error'] ?? 'সার্ভার ত্রুটি');
+      }
+      if (!mounted) return;
+      setState(() => _result = (decoded['analysis'] ?? 'বিশ্লেষণ পাওয়া যায়নি।').toString());
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _result = 'বিশ্লেষণ করা যায়নি: ' + e.toString() +
+          '\nইন্টারনেট ও সার্ভার ঠিকানা পরীক্ষা করে আবার চেষ্টা করুন।');
+    } finally {
+      client?.close(force: true);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('ChatGPT খামার বিশ্লেষণ')),
+      body: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          const Text('সার্ভার সেটিংস', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(controller: _url, keyboardType: TextInputType.url,
+            decoration: const InputDecoration(labelText: 'AI Server HTTPS URL',
+              hintText: 'https://your-server.example.com', border: OutlineInputBorder())),
+          const SizedBox(height: 8),
+          TextField(controller: _token, obscureText: true,
+            decoration: const InputDecoration(labelText: 'App Access Token', border: OutlineInputBorder())),
+          const SizedBox(height: 16),
+          const Text('বিশ্লেষণ', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          TextField(controller: _question, maxLines: 3,
+            decoration: const InputDecoration(labelText: 'ChatGPT-কে প্রশ্ন করুন',
+              border: OutlineInputBorder())),
+          const SizedBox(height: 12),
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            FilledButton.icon(onPressed: _busy ? null : () => _analyze('daily'),
+              icon: const Icon(Icons.today), label: const Text('দৈনিক রিপোর্ট')),
+            FilledButton.icon(onPressed: _busy ? null : () => _analyze('weekly'),
+              icon: const Icon(Icons.date_range), label: const Text('সাপ্তাহিক বিশ্লেষণ')),
+            OutlinedButton.icon(onPressed: _busy ? null : () => _analyze('alert'),
+              icon: const Icon(Icons.notifications_active), label: const Text('সমস্যা/সতর্কতা')),
+            OutlinedButton.icon(onPressed: _busy ? null : () => _analyze('question'),
+              icon: const Icon(Icons.question_answer), label: const Text('প্রশ্ন পাঠান')),
+          ]),
+          const SizedBox(height: 16),
+          if (_busy) const LinearProgressIndicator(),
+          Card(child: Padding(padding: const EdgeInsets.all(14),
+            child: SelectableText(_result))),
+          const SizedBox(height: 8),
+          const Text('নোট: AI বিশ্লেষণের জন্য ইন্টারনেট ও চালু HTTPS সার্ভার প্রয়োজন। স্বাস্থ্যসংক্রান্ত AI পরামর্শ পশুচিকিৎসকের বিকল্প নয়।',
+            style: TextStyle(fontSize: 12, color: Colors.grey)),
+        ],
       ),
     );
   }
