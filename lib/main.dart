@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:intl/intl.dart';
+import 'dart:math';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -37,7 +38,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 6,
+      version: 7,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -48,7 +49,8 @@ class FarmDatabase {
             sex TEXT,
             birthDate TEXT,
             notes TEXT,
-            createdAt TEXT NOT NULL
+            createdAt TEXT NOT NULL,
+            syncKey TEXT
           )
         ''');
         await _createWeightTable(db);
@@ -63,9 +65,31 @@ class FarmDatabase {
         if (oldVersion < 4) await _createMilkTable(db);
         if (oldVersion < 5) await _createHealthTable(db);
         if (oldVersion < 6) await _createFinanceTable(db);
+        if (oldVersion < 7) await _upgradeSyncKeys(db);
       },
     );
     return _db!;
+  }
+
+  String _newSyncKey() {
+    final random = Random.secure();
+    final suffix = List<int>.generate(16, (_) => random.nextInt(256))
+        .map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+    return '${DateTime.now().microsecondsSinceEpoch}-$suffix';
+  }
+
+  Future<void> _upgradeSyncKeys(DatabaseExecutor db) async {
+    const tables = ['animals', 'weight_records', 'feed_records',
+      'milk_records', 'health_records', 'finance_records'];
+    for (final table in tables) {
+      await db.execute('ALTER TABLE $table ADD COLUMN syncKey TEXT');
+      final rows = await db.query(table, columns: ['id']);
+      for (final row in rows) {
+        await db.update(table, {'syncKey': _newSyncKey()},
+            where: 'id = ?', whereArgs: [row['id']]);
+      }
+      await db.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_${table}_syncKey ON $table(syncKey)');
+    }
   }
 
   Future<void> _createWeightTable(DatabaseExecutor db) async {
@@ -76,7 +100,8 @@ class FarmDatabase {
         weight REAL NOT NULL,
         weightDate TEXT NOT NULL,
         notes TEXT,
-        createdAt TEXT NOT NULL
+        createdAt TEXT NOT NULL,
+            syncKey TEXT
       )
     ''');
   }
@@ -90,7 +115,8 @@ class FarmDatabase {
         cost REAL NOT NULL DEFAULT 0,
         feedDate TEXT NOT NULL,
         notes TEXT,
-        createdAt TEXT NOT NULL
+        createdAt TEXT NOT NULL,
+            syncKey TEXT
       )
     ''');
   }
@@ -104,7 +130,8 @@ class FarmDatabase {
         morningLiters REAL NOT NULL DEFAULT 0,
         eveningLiters REAL NOT NULL DEFAULT 0,
         notes TEXT,
-        createdAt TEXT NOT NULL
+        createdAt TEXT NOT NULL,
+            syncKey TEXT
       )
     ''');
   }
@@ -120,7 +147,8 @@ class FarmDatabase {
         title TEXT NOT NULL,
         details TEXT,
         cost REAL NOT NULL DEFAULT 0,
-        createdAt TEXT NOT NULL
+        createdAt TEXT NOT NULL,
+            syncKey TEXT
       )
     ''');
   }
@@ -134,7 +162,8 @@ class FarmDatabase {
         amount REAL NOT NULL,
         entryDate TEXT NOT NULL,
         description TEXT,
-        createdAt TEXT NOT NULL
+        createdAt TEXT NOT NULL,
+            syncKey TEXT
       )
     ''');
   }
@@ -173,6 +202,7 @@ class FarmDatabase {
         'birthDate': birthDate,
         'notes': notes,
         'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey(),
       });
       if (initialWeight != null) {
         final today = DateFormat('yyyy-MM-dd').format(DateTime.now());
@@ -182,6 +212,7 @@ class FarmDatabase {
           'weightDate': today,
           'notes': 'গরুর তথ্য যোগ করার সময়ের প্রাথমিক ওজন',
           'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey(),
         });
       }
       return animalId;
@@ -211,6 +242,7 @@ class FarmDatabase {
       'weightDate': weightDate,
       'notes': notes,
       'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey(),
     });
   }
 
@@ -852,7 +884,8 @@ class _FeedManagementPageState extends State<FeedManagementPage> {
               return;
             }
             final db = await FarmDatabase.instance.database;
-            await db.insert('feed_records', {'feedName': _name.text.trim(), 'quantityKg': q, 'cost': c, 'feedDate': DateFormat('yyyy-MM-dd').format(_date), 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String()});
+            await db.insert('feed_records', {'feedName': _name.text.trim(), 'quantityKg': q, 'cost': c, 'feedDate': DateFormat('yyyy-MM-dd').format(_date), 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey()});
             if (sheet.mounted) Navigator.pop(sheet, true);
           }, child: const Text('সংরক্ষণ করুন')),
         ])),
@@ -967,7 +1000,8 @@ class _MilkManagementPageState extends State<MilkManagementPage> {
               return;
             }
             final db = await FarmDatabase.instance.database;
-            await db.insert('milk_records', {'animalId': _selectedAnimalId, 'milkDate': DateFormat('yyyy-MM-dd').format(_date), 'morningLiters': m, 'eveningLiters': e, 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String()});
+            await db.insert('milk_records', {'animalId': _selectedAnimalId, 'milkDate': DateFormat('yyyy-MM-dd').format(_date), 'morningLiters': m, 'eveningLiters': e, 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey()});
             if (sheet.mounted) Navigator.pop(sheet, true);
           }, child: const Text('সংরক্ষণ করুন')),
         ])),
@@ -1091,7 +1125,8 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
               'recordDate': DateFormat('yyyy-MM-dd').format(_date),
               'nextDate': _nextDate == null ? null : DateFormat('yyyy-MM-dd').format(_nextDate!),
               'title': _title.text.trim(), 'details': _details.text.trim(),
-              'cost': cost, 'createdAt': DateTime.now().toIso8601String()
+              'cost': cost, 'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey()
             });
             if (sheet.mounted) Navigator.pop(sheet, true);
           }, child: const Text('সংরক্ষণ করুন'))
@@ -1196,7 +1231,8 @@ class _FinanceManagementPageState extends State<FinanceManagementPage> {
               await db.insert('finance_records', {
                 'entryType': _type, 'category': _category, 'amount': amount,
                 'entryDate': DateFormat('yyyy-MM-dd').format(_date),
-                'description': _description.text.trim(), 'createdAt': DateTime.now().toIso8601String()
+                'description': _description.text.trim(), 'createdAt': DateTime.now().toIso8601String(),
+          'syncKey': _newSyncKey()
               });
               if (sheet.mounted) Navigator.pop(sheet, true);
             }, child: const Text('সংরক্ষণ করুন'))
