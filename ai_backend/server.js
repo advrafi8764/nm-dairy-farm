@@ -9,7 +9,6 @@ app.use(express.json({ limit: "64kb" }));
 
 const port = Number(process.env.PORT || 8080);
 const appToken = process.env.APP_ACCESS_TOKEN;
-const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
 app.use("/api/", rateLimit({ windowMs: 60_000, limit: 20, standardHeaders: true, legacyHeaders: false }));
 
@@ -34,6 +33,7 @@ app.post("/api/farm-analysis", async (req, res) => {
   }
 
   try {
+    const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
     const instructions = [
       "আপনি NM Farm Management-এর খামার-তথ্য বিশ্লেষক। বাংলায় সহজ ও সংক্ষিপ্ত উত্তর দিন।",
       "শুধু দেওয়া তথ্যের ভিত্তিতে বিশ্লেষণ করুন; তথ্য না থাকলে তা স্পষ্ট বলুন, কোনো সংখ্যা বা ঘটনা বানাবেন না।",
