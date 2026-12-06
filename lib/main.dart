@@ -30,6 +30,13 @@ class NMDairyFarmApp extends StatelessWidget {
   }
 }
 
+String newSyncKey() {
+  final random = Random.secure();
+  final suffix = List<int>.generate(16, (_) => random.nextInt(256))
+      .map((v) => v.toRadixString(16).padLeft(2, '0')).join();
+  return '${DateTime.now().microsecondsSinceEpoch}-$suffix';
+}
+
 class FarmDatabase {
   FarmDatabase._();
   static final FarmDatabase instance = FarmDatabase._();
@@ -71,13 +78,6 @@ class FarmDatabase {
       },
     );
     return _db!;
-  }
-
-  String newSyncKey() {
-    final random = Random.secure();
-    final suffix = List<int>.generate(16, (_) => random.nextInt(256))
-        .map((v) => v.toRadixString(16).padLeft(2, '0')).join();
-    return '${DateTime.now().microsecondsSinceEpoch}-$suffix';
   }
 
   Future<void> _upgradeSyncKeys(DatabaseExecutor db) async {
