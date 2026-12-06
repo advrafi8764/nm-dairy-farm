@@ -37,7 +37,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -54,11 +54,13 @@ class FarmDatabase {
         await _createWeightTable(db);
         await _createFeedTable(db);
         await _createMilkTable(db);
+        await _createHealthTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createWeightTable(db);
         if (oldVersion < 3) await _createFeedTable(db);
         if (oldVersion < 4) await _createMilkTable(db);
+        if (oldVersion < 5) await _createHealthTable(db);
       },
     );
     return _db!;
@@ -100,6 +102,22 @@ class FarmDatabase {
         morningLiters REAL NOT NULL DEFAULT 0,
         eveningLiters REAL NOT NULL DEFAULT 0,
         notes TEXT,
+        createdAt TEXT NOT NULL
+      )
+    ''');
+  }
+
+  Future<void> _createHealthTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS health_records(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        animalId INTEGER NOT NULL,
+        recordType TEXT NOT NULL,
+        recordDate TEXT NOT NULL,
+        nextDate TEXT,
+        title TEXT NOT NULL,
+        details TEXT,
+        cost REAL NOT NULL DEFAULT 0,
         createdAt TEXT NOT NULL
       )
     ''');
@@ -209,7 +227,7 @@ class _HomePageState extends State<HomePage> {
       const AnimalPage(),
       const FeedManagementPage(),
       const MilkManagementPage(),
-      const PlaceholderPage(title: 'চিকিৎসা ও প্রজনন', detail: 'পরবর্তী সংস্করণে চিকিৎসা, টিকা, হিট ও গর্ভধারণের রেকর্ড যোগ করা হবে।'),
+      const HealthManagementPage(),
     ];
     return Scaffold(
       appBar: AppBar(
@@ -972,6 +990,126 @@ class _MilkManagementPageState extends State<MilkManagementPage> {
         ]);
       }))
     ]),
+  );
+}
+
+class HealthManagementPage extends StatefulWidget {
+  const HealthManagementPage({super.key});
+  @override
+  State<HealthManagementPage> createState() => _HealthManagementPageState();
+}
+class _HealthManagementPageState extends State<HealthManagementPage> {
+  late Future<List<Map<String, Object?>>> _records;
+  List<Map<String, Object?>> _animals = [];
+  int? _animalId;
+  String _type = 'চিকিৎসা';
+  final _title = TextEditingController();
+  final _details = TextEditingController();
+  final _cost = TextEditingController();
+  DateTime _date = DateTime.now();
+  DateTime? _nextDate;
+  static const _types = ['চিকিৎসা', 'টিকা', 'কৃমিনাশক', 'হিট/প্রজনন', 'গর্ভধারণ পরীক্ষা', 'প্রসব'];
+
+  @override
+  void initState() { super.initState(); _load(); }
+  @override
+  void dispose() { _title.dispose(); _details.dispose(); _cost.dispose(); super.dispose(); }
+  Future<void> _load() async {
+    final db = await FarmDatabase.instance.database;
+    _animals = await FarmDatabase.instance.getAnimals();
+    _records = db.rawQuery('SELECT health_records.*, animals.tag, animals.name FROM health_records LEFT JOIN animals ON animals.id = health_records.animalId ORDER BY health_records.recordDate DESC, health_records.id DESC');
+  }
+  String _fmt(Object? value) {
+    final d = DateTime.tryParse((value ?? '').toString());
+    return d == null ? (value ?? '').toString() : DateFormat('dd-MM-yyyy').format(d);
+  }
+  Future<void> _add() async {
+    if (_animals.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('আগে গরুর বিভাগে একটি গরু যোগ করুন।')));
+      return;
+    }
+    _animalId = _animals.first['id'] as int;
+    _type = _types.first; _title.clear(); _details.clear(); _cost.clear();
+    _date = DateTime.now(); _nextDate = null;
+    final saved = await showModalBottomSheet<bool>(
+      context: context, isScrollControlled: true,
+      builder: (sheet) => StatefulBuilder(builder: (context, setSheet) => Padding(
+        padding: EdgeInsets.fromLTRB(16, 16, 16, MediaQuery.of(context).viewInsets.bottom + 16),
+        child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
+          const Text('চিকিৎসা ও প্রজননের রেকর্ড', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<int>(
+            value: _animalId, decoration: const InputDecoration(labelText: 'গরু নির্বাচন', border: OutlineInputBorder()),
+            items: _animals.map((a) => DropdownMenuItem<int>(value: a['id'] as int, child: Text('${a['tag']} ${a['name'] ?? ''}'))).toList(),
+            onChanged: (v) => setSheet(() => _animalId = v)),
+          const SizedBox(height: 10),
+          DropdownButtonFormField<String>(
+            value: _type, decoration: const InputDecoration(labelText: 'রেকর্ডের ধরন', border: OutlineInputBorder()),
+            items: _types.map((v) => DropdownMenuItem(value: v, child: Text(v))).toList(),
+            onChanged: (v) { if (v != null) setSheet(() => _type = v); }),
+          const SizedBox(height: 10),
+          TextField(controller: _title, decoration: const InputDecoration(labelText: 'ওষুধ/টিকা/ঘটনার নাম', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _details, maxLines: 2, decoration: const InputDecoration(labelText: 'বিবরণ/ডোজ/পরামর্শ (ঐচ্ছিক)', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _cost, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'খরচ (টাকা, ঐচ্ছিক)', border: OutlineInputBorder())),
+          OutlinedButton(onPressed: () async {
+            final d = await showDatePicker(context: context, firstDate: DateTime(1990), lastDate: DateTime.now(), initialDate: _date);
+            if (d != null) setSheet(() => _date = d);
+          }, child: Text('তারিখ: ${DateFormat('dd-MM-yyyy').format(_date)}')),
+          OutlinedButton(onPressed: () async {
+            final d = await showDatePicker(context: context, firstDate: DateTime.now(), lastDate: DateTime(2100), initialDate: _nextDate ?? DateTime.now());
+            if (d != null) setSheet(() => _nextDate = d);
+          }, child: Text(_nextDate == null ? 'পরবর্তী তারিখ (ঐচ্ছিক)' : 'পরবর্তী: ${DateFormat('dd-MM-yyyy').format(_nextDate!)}')),
+          if (_nextDate != null) TextButton(onPressed: () => setSheet(() => _nextDate = null), child: const Text('পরবর্তী তারিখ বাদ দিন')),
+          FilledButton(onPressed: () async {
+            final cost = _cost.text.trim().isEmpty ? 0.0 : double.tryParse(_cost.text.trim().replaceAll(',', '.'));
+            if (_animalId == null || _title.text.trim().isEmpty || cost == null || cost < 0) {
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('গরু, নাম ও সঠিক খরচ লিখুন।'))); return;
+            }
+            final db = await FarmDatabase.instance.database;
+            await db.insert('health_records', {
+              'animalId': _animalId, 'recordType': _type,
+              'recordDate': DateFormat('yyyy-MM-dd').format(_date),
+              'nextDate': _nextDate == null ? null : DateFormat('yyyy-MM-dd').format(_nextDate!),
+              'title': _title.text.trim(), 'details': _details.text.trim(),
+              'cost': cost, 'createdAt': DateTime.now().toIso8601String()
+            });
+            if (sheet.mounted) Navigator.pop(sheet, true);
+          }, child: const Text('সংরক্ষণ করুন'))
+        ])),
+      )),
+    );
+    if (saved == true && mounted) setState(() { _load(); });
+  }
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('রেকর্ড যোগ করুন')),
+    body: Column(children: [
+      const Padding(padding: EdgeInsets.all(16), child: Card(child: ListTile(leading: Icon(Icons.medical_services, size: 32), title: Text('চিকিৎসা ও প্রজনন'), subtitle: Text('চিকিৎসা, টিকা, কৃমিনাশক, হিট ও গর্ভধারণের রেকর্ড')))),
+      Expanded(child: FutureBuilder<List<Map<String, Object?>>>(future: _records, builder: (context, snap) {
+        if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
+        if (snap.hasError) return Center(child: Text('তথ্য লোড হয়নি: ${snap.error}'));
+        final rows = snap.data ?? [];
+        if (rows.isEmpty) return const Center(child: Text('এখনো কোনো রেকর্ড নেই।\nরেকর্ড যোগ করুন চাপুন।', textAlign: TextAlign.center));
+        return ListView.builder(padding: const EdgeInsets.only(bottom: 90), itemCount: rows.length, itemBuilder: (context, i) {
+          final r = rows[i];
+          final animal = '${r['tag'] ?? 'গরু'} ${r['name'] ?? ''}';
+          final next = r['nextDate'] == null ? '' : ' • পরবর্তী: ${_fmt(r['nextDate'])}';
+          final details = (r['details'] ?? '').toString();
+          return Card(child: ListTile(
+            leading: const CircleAvatar(child: Icon(Icons.medical_services)),
+            title: Text('${r['recordType']}: ${r['title']}'),
+            subtitle: Text('$animal • ${_fmt(r['recordDate'])}$next\nখরচ: ${((r['cost'] as num?) ?? 0).toStringAsFixed(2)} টাকা${details.isEmpty ? '' : '\\n$details'}'),
+            isThreeLine: true,
+            trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
+              final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('রেকর্ড মুছবেন?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছুন'))]));
+              if (yes == true) { final db = await FarmDatabase.instance.database; await db.delete('health_records', where: 'id = ?', whereArgs: [r['id']]); if (mounted) setState(() { _load(); }); }
+            })
+          ));
+        });
+      }))
+    ])
   );
 }
 
