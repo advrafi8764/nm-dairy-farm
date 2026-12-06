@@ -3,6 +3,8 @@ import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:intl/intl.dart';
 import 'dart:math';
+import 'dart:io';
+import 'dart:convert';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -354,6 +356,68 @@ class FarmDatabase {
   }
 }
 
+class LocalSyncPage extends StatefulWidget {
+ const LocalSyncPage({super.key});
+ @override State<LocalSyncPage> createState()=>_LocalSyncPageState();
+}
+class _LocalSyncPageState extends State<LocalSyncPage>{
+ HttpServer? server; final ip=TextEditingController(); String status='দুই ফোন একই Wi-Fi/হটস্পটে যুক্ত করুন।'; bool busy=false;
+ @override void dispose(){server?.close(force:true);ip.dispose();super.dispose();}
+ Future<void> startHost() async{
+  setState(()=>busy=true);
+  try{
+   server=await HttpServer.bind(InternetAddress.anyIPv4,8765);
+   final nets=await NetworkInterface.list(type:InternetAddressType.IPv4);
+   final ips=nets.expand((n)=>n.addresses).where((a)=>!a.isLoopback).map((a)=>a.address).toSet();
+   setState(()=>status='প্রধান ফোনের IP:\n${ips.join('\n')}:8765');
+   server!.listen((req) async{
+    req.response.headers.contentType=ContentType.json;
+    try{
+     if(req.method!='POST'||req.uri.path!='/sync') {req.response.statusCode=404;}
+     else{
+      final body=await utf8.decoder.bind(req).join();
+      await FarmDatabase.instance.importForSync(jsonDecode(body) as Map<String,dynamic>);
+      req.response.write(jsonEncode(await FarmDatabase.instance.exportForSync()));
+     }
+    }catch(e){req.response.statusCode=400;req.response.write(jsonEncode({'error':'$e'}));}
+    await req.response.close();
+   });
+  }catch(e){setState(()=>status='Server চালু হয়নি: $e');}
+  finally{if(mounted)setState(()=>busy=false);}
+ }
+ Future<void> sync() async{
+  if(ip.text.trim().isEmpty||busy)return;
+  setState(()=>busy=true); HttpClient? client;
+  try{
+   client=HttpClient()..connectionTimeout=const Duration(seconds:8);
+   final req=await client.post(ip.text.trim(),8765,'/sync');
+   req.headers.contentType=ContentType.json;
+   req.write(jsonEncode(await FarmDatabase.instance.exportForSync()));
+   final res=await req.close().timeout(const Duration(seconds:20));
+   final body=await res.transform(utf8.decoder).join();
+   if(res.statusCode!=200)throw Exception(body);
+   final n=await FarmDatabase.instance.importForSync(jsonDecode(body) as Map<String,dynamic>);
+   setState(()=>status='Sync সম্পন্ন। নতুন রেকর্ড: $n');
+  }catch(e){setState(()=>status='Sync হয়নি: $e');}
+  finally{client?.close(force:true);if(mounted)setState(()=>busy=false);}
+ }
+ @override Widget build(BuildContext context)=>Scaffold(
+  appBar:AppBar(title:const Text('Wi-Fi / Hotspot Sync')),
+  body:ListView(padding:const EdgeInsets.all(16),children:[
+   const Text('১) প্রথম ফোনে Server চালু করুন। ২) দ্বিতীয় ফোনে একই Wi-Fi/হটস্পট ব্যবহার করে প্রথম ফোনের IP লিখুন। ৩) Sync চাপুন।'),
+   const SizedBox(height:16),
+   FilledButton.icon(onPressed:busy?null:startHost,icon:const Icon(Icons.wifi_tethering),label:const Text('এই ফোনকে প্রধান Server করুন')),
+   const SizedBox(height:16),
+   TextField(controller:ip,decoration:const InputDecoration(labelText:'প্রধান ফোনের IP address',hintText:'192.168.1.5',border:OutlineInputBorder())),
+   const SizedBox(height:8),
+   FilledButton.icon(onPressed:busy?null:sync,icon:const Icon(Icons.sync),label:const Text('অন্য ফোনের সঙ্গে Sync করুন')),
+   if(busy) const LinearProgressIndicator(),
+   const SizedBox(height:12),SelectableText(status),
+   const SizedBox(height:16),
+   const Text('সতর্কতা: এটি প্রাথমিক স্থানীয় নেটওয়ার্ক Sync। প্রথম পরীক্ষার আগে দুই ফোনের ডেটার ব্যাকআপ রাখুন। ইন্টারনেট/ক্লাউড Sync এতে নেই।'),
+  ]));
+}
+
 class HomePage extends StatefulWidget {
   const HomePage({super.key});
   @override
@@ -376,6 +440,7 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('NM Dairy Farm'),
         centerTitle: true,
+        actions: [IconButton(tooltip: 'Wi-Fi Sync', icon: const Icon(Icons.sync), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LocalSyncPage())))],
       ),
       body: pages[_tab],
       bottomNavigationBar: NavigationBar(
