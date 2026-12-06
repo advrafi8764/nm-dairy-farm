@@ -37,6 +37,16 @@ String newSyncKey() {
   return '${DateTime.now().microsecondsSinceEpoch}-$suffix';
 }
 
+bool _incomingRecordIsNewer(Map<String, Object?> incoming, Map<String, Object?> existing) {
+  final incomingText = (incoming['updatedAt'] ?? incoming['createdAt'])?.toString();
+  final existingText = (existing['updatedAt'] ?? existing['createdAt'])?.toString();
+  final incomingDate = DateTime.tryParse(incomingText ?? '');
+  final existingDate = DateTime.tryParse(existingText ?? '');
+  if (incomingDate == null) return false;
+  if (existingDate == null) return true;
+  return incomingDate.isAfter(existingDate);
+}
+
 class FarmDatabase {
   FarmDatabase._();
   static final FarmDatabase instance = FarmDatabase._();
@@ -47,7 +57,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 7,
+      version: 8,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -59,6 +69,7 @@ class FarmDatabase {
             birthDate TEXT,
             notes TEXT,
             createdAt TEXT NOT NULL,
+            updatedAt TEXT,
             syncKey TEXT
           )
         ''');
@@ -75,6 +86,7 @@ class FarmDatabase {
         if (oldVersion < 5) await _createHealthTable(db);
         if (oldVersion < 6) await _createFinanceTable(db);
         if (oldVersion < 7) await _upgradeSyncKeys(db);
+        if (oldVersion < 8) await _upgradeUpdatedAt(db);
       },
     );
     return _db!;
@@ -100,6 +112,22 @@ class FarmDatabase {
     }
   }
 
+  Future<void> _upgradeUpdatedAt(DatabaseExecutor db) async {
+    const tables = ['animals', 'weight_records', 'feed_records',
+      'milk_records', 'health_records', 'finance_records'];
+    for (final table in tables) {
+      final columns = await db.rawQuery('PRAGMA table_info($table)');
+      final hasUpdatedAt = columns.any((column) => column['name'] == 'updatedAt');
+      if (!hasUpdatedAt) {
+        await db.execute('ALTER TABLE $table ADD COLUMN updatedAt TEXT');
+      }
+      await db.rawUpdate(
+        "UPDATE $table SET updatedAt = COALESCE(createdAt, ?) WHERE updatedAt IS NULL OR updatedAt = ''",
+        [DateTime.now().toIso8601String()],
+      );
+    }
+  }
+
   Future<void> _createWeightTable(DatabaseExecutor db) async {
     await db.execute('''
       CREATE TABLE IF NOT EXISTS weight_records(
@@ -109,6 +137,7 @@ class FarmDatabase {
         weightDate TEXT NOT NULL,
         notes TEXT,
         createdAt TEXT NOT NULL,
+            updatedAt TEXT,
             syncKey TEXT
       )
     ''');
@@ -124,6 +153,7 @@ class FarmDatabase {
         feedDate TEXT NOT NULL,
         notes TEXT,
         createdAt TEXT NOT NULL,
+            updatedAt TEXT,
             syncKey TEXT
       )
     ''');
@@ -139,6 +169,7 @@ class FarmDatabase {
         eveningLiters REAL NOT NULL DEFAULT 0,
         notes TEXT,
         createdAt TEXT NOT NULL,
+            updatedAt TEXT,
             syncKey TEXT
       )
     ''');
@@ -156,6 +187,7 @@ class FarmDatabase {
         details TEXT,
         cost REAL NOT NULL DEFAULT 0,
         createdAt TEXT NOT NULL,
+            updatedAt TEXT,
             syncKey TEXT
       )
     ''');
@@ -171,6 +203,7 @@ class FarmDatabase {
         entryDate TEXT NOT NULL,
         description TEXT,
         createdAt TEXT NOT NULL,
+            updatedAt TEXT,
             syncKey TEXT
       )
     ''');
@@ -223,7 +256,8 @@ class FarmDatabase {
         final key = row['syncKey']?.toString();
         if (key == null || key.isEmpty) continue;
         row.remove('id');
-        final found = await txn.query('animals', columns: ['id'],
+        row['updatedAt'] ??= row['createdAt'] ?? DateTime.now().toIso8601String();
+        final found = await txn.query('animals',
             where: 'syncKey = ?', whereArgs: [key], limit: 1);
         int localId;
         if (found.isEmpty) {
@@ -231,7 +265,11 @@ class FarmDatabase {
           changed++;
         } else {
           localId = found.first['id'] as int;
-          await txn.update('animals', row, where: 'id = ?', whereArgs: [localId]);
+          if (_incomingRecordIsNewer(row, found.first)) {
+            await txn.update('animals', row,
+                where: 'id = ?', whereArgs: [localId]);
+            changed++;
+          }
         }
         animalIdByKey[key] = localId;
       }
@@ -249,14 +287,16 @@ class FarmDatabase {
             row['animalId'] = localAnimalId;
           }
           row.remove('id');
-          final found = await txn.query(table, columns: ['id'],
+          row['updatedAt'] ??= row['createdAt'] ?? DateTime.now().toIso8601String();
+          final found = await txn.query(table,
               where: 'syncKey = ?', whereArgs: [key], limit: 1);
           if (found.isEmpty) {
             await txn.insert(table, row);
             changed++;
-          } else {
+          } else if (_incomingRecordIsNewer(row, found.first)) {
             await txn.update(table, row,
                 where: 'id = ?', whereArgs: [found.first['id']]);
+            changed++;
           }
         }
       }
@@ -304,6 +344,7 @@ class FarmDatabase {
         'birthDate': birthDate,
         'notes': notes,
         'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey(),
       });
       if (initialWeight != null) {
@@ -314,6 +355,7 @@ class FarmDatabase {
           'weightDate': today,
           'notes': 'গরুর তথ্য যোগ করার সময়ের প্রাথমিক ওজন',
           'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey(),
         });
       }
@@ -344,6 +386,7 @@ class FarmDatabase {
       'weightDate': weightDate,
       'notes': notes,
       'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey(),
     });
   }
@@ -1055,6 +1098,7 @@ class _FeedManagementPageState extends State<FeedManagementPage> {
             }
             final db = await FarmDatabase.instance.database;
             await db.insert('feed_records', {'feedName': _name.text.trim(), 'quantityKg': q, 'cost': c, 'feedDate': DateFormat('yyyy-MM-dd').format(_date), 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey()});
             if (sheet.mounted) Navigator.pop(sheet, true);
           }, child: const Text('সংরক্ষণ করুন')),
@@ -1171,6 +1215,7 @@ class _MilkManagementPageState extends State<MilkManagementPage> {
             }
             final db = await FarmDatabase.instance.database;
             await db.insert('milk_records', {'animalId': _selectedAnimalId, 'milkDate': DateFormat('yyyy-MM-dd').format(_date), 'morningLiters': m, 'eveningLiters': e, 'notes': _notes.text.trim(), 'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey()});
             if (sheet.mounted) Navigator.pop(sheet, true);
           }, child: const Text('সংরক্ষণ করুন')),
@@ -1296,6 +1341,7 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
               'nextDate': _nextDate == null ? null : DateFormat('yyyy-MM-dd').format(_nextDate!),
               'title': _title.text.trim(), 'details': _details.text.trim(),
               'cost': cost, 'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey()
             });
             if (sheet.mounted) Navigator.pop(sheet, true);
@@ -1402,6 +1448,7 @@ class _FinanceManagementPageState extends State<FinanceManagementPage> {
                 'entryType': _type, 'category': _category, 'amount': amount,
                 'entryDate': DateFormat('yyyy-MM-dd').format(_date),
                 'description': _description.text.trim(), 'createdAt': DateTime.now().toIso8601String(),
+        'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey()
               });
               if (sheet.mounted) Navigator.pop(sheet, true);
