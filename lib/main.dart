@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:intl/intl.dart';
@@ -1573,6 +1575,22 @@ class FarmAiPage extends StatefulWidget {
 }
 
 class _FarmAiPageState extends State<FarmAiPage> {
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  bool _autoSending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((results) {
+      final online = results.any((result) => result != ConnectivityResult.none);
+      if (online && mounted && _url.text.trim().isNotEmpty &&
+          _token.text.trim().isNotEmpty && !_autoSending && !_busy) {
+        _autoSending = true;
+        _sendQueuedRequests().whenComplete(() => _autoSending = false);
+      }
+    });
+  }
+
   final _url = TextEditingController();
   final _token = TextEditingController();
   final _question = TextEditingController();
@@ -1580,6 +1598,7 @@ class _FarmAiPageState extends State<FarmAiPage> {
   String _result = 'AI বিশ্লেষণের জন্য সার্ভারের HTTPS ঠিকানা ও অ্যাক্সেস টোকেন দিন।';
   @override
   void dispose() {
+    _connectivitySubscription?.cancel();
     _url.dispose();
     _token.dispose();
     _question.dispose();
