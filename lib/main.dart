@@ -367,19 +367,21 @@ class LocalSyncPage extends StatefulWidget {
  @override State<LocalSyncPage> createState()=>_LocalSyncPageState();
 }
 class _LocalSyncPageState extends State<LocalSyncPage>{
- HttpServer? server; final ip=TextEditingController(); String status='দুই ফোন একই Wi-Fi/হটস্পটে যুক্ত করুন।'; bool busy=false;
- @override void dispose(){server?.close(force:true);ip.dispose();super.dispose();}
+ HttpServer? server; final ip=TextEditingController(); final token=TextEditingController(); String sessionToken=''; String status='দুই ফোন একই Wi-Fi/হটস্পটে যুক্ত করুন।'; bool busy=false;
+ @override void dispose(){server?.close(force:true);ip.dispose();token.dispose();super.dispose();}
  Future<void> startHost() async{
   setState(()=>busy=true);
   try{
+   sessionToken=List<int>.generate(24, (_) => Random.secure().nextInt(256)).map((v)=>v.toRadixString(16).padLeft(2,'0')).join();
    server=await HttpServer.bind(InternetAddress.anyIPv4,8765);
    final nets=await NetworkInterface.list(type:InternetAddressType.IPv4);
    final ips=nets.expand((n)=>n.addresses).where((a)=>!a.isLoopback).map((a)=>a.address).toSet();
-   setState(()=>status='প্রধান ফোনের IP:\n${ips.join('\n')}:8765');
+   setState(()=>status='প্রধান ফোনের IP:\n${ips.join('\n')}:8765\nPairing token:\n$sessionToken');
    server!.listen((req) async{
     req.response.headers.contentType=ContentType.json;
     try{
      if(req.method!='POST'||req.uri.path!='/sync') {req.response.statusCode=404;}
+     else if(req.headers.value('X-NM-Sync-Token') != sessionToken) {req.response.statusCode=401;req.response.write(jsonEncode({'error':'ভুল pairing token'}));}
      else{
       final body=await utf8.decoder.bind(req).join();
       await FarmDatabase.instance.importForSync(jsonDecode(body) as Map<String,dynamic>);
@@ -392,12 +394,13 @@ class _LocalSyncPageState extends State<LocalSyncPage>{
   finally{if(mounted)setState(()=>busy=false);}
  }
  Future<void> sync() async{
-  if(ip.text.trim().isEmpty||busy)return;
+  if(ip.text.trim().isEmpty||token.text.trim().isEmpty||busy)return;
   setState(()=>busy=true); HttpClient? client;
   try{
    client=HttpClient()..connectionTimeout=const Duration(seconds:8);
    final req=await client.post(ip.text.trim(),8765,'/sync');
    req.headers.contentType=ContentType.json;
+   req.headers.set('X-NM-Sync-Token',token.text.trim());
    req.write(jsonEncode(await FarmDatabase.instance.exportForSync()));
    final res=await req.close().timeout(const Duration(seconds:20));
    final body=await res.transform(utf8.decoder).join();
@@ -415,6 +418,8 @@ class _LocalSyncPageState extends State<LocalSyncPage>{
    FilledButton.icon(onPressed:busy?null:startHost,icon:const Icon(Icons.wifi_tethering),label:const Text('এই ফোনকে প্রধান Server করুন')),
    const SizedBox(height:16),
    TextField(controller:ip,decoration:const InputDecoration(labelText:'প্রধান ফোনের IP address',hintText:'192.168.1.5',border:OutlineInputBorder())),
+   const SizedBox(height:8),
+   TextField(controller:token,obscureText:true,decoration:const InputDecoration(labelText:'প্রধান ফোনের Pairing token',border:OutlineInputBorder())),
    const SizedBox(height:8),
    FilledButton.icon(onPressed:busy?null:sync,icon:const Icon(Icons.sync),label:const Text('অন্য ফোনের সঙ্গে Sync করুন')),
    if(busy) const LinearProgressIndicator(),
