@@ -1153,7 +1153,11 @@ class _FeedManagementPageState extends State<FeedManagementPage> {
   Widget build(BuildContext context) => Scaffold(
     floatingActionButton: FloatingActionButton.extended(onPressed: _add, icon: const Icon(Icons.add), label: const Text('খাদ্য যোগ করুন')),
     body: Column(children: [
-      const Padding(padding: EdgeInsets.all(16), child: Card(child: ListTile(leading: Icon(Icons.grass, size: 34), title: Text('খাদ্য ব্যবস্থাপনা'), subtitle: Text('খাদ্যের নাম, পরিমাণ, তারিখ ও খরচ সংরক্ষণ করুন।')))),
+      const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 4), child: Card(child: ListTile(leading: Icon(Icons.grass, size: 34), title: Text('খাদ্য ব্যবস্থাপনা'), subtitle: Text('খাদ্যের নাম, পরিমাণ, তারিখ ও খরচ সংরক্ষণ করুন।')))),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: OutlinedButton.icon(
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmGuidePage())),
+        icon: const Icon(Icons.menu_book), label: const Text('আদর্শ খাদ্য চার্ট ও স্বাস্থ্য নির্দেশিকা'),
+      )),
       Expanded(child: FutureBuilder<List<Map<String, Object?>>>(future: _records, builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
         if (snap.hasError) return Center(child: Text('তথ্য লোড হয়নি: ${snap.error}'));
@@ -1174,6 +1178,82 @@ class _FeedManagementPageState extends State<FeedManagementPage> {
       }))
     ]),
   );
+}
+
+class FarmGuidePage extends StatelessWidget {
+  const FarmGuidePage({super.key});
+
+  Widget _section(String title, List<Widget> children, {IconData icon = Icons.info_outline}) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Row(children: [Icon(icon, color: Colors.green), const SizedBox(width: 8),
+            Expanded(child: Text(title, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)))]),
+          const SizedBox(height: 10),
+          ...children,
+        ]),
+      ),
+    );
+  }
+
+  Widget _line(String text) => Padding(
+    padding: const EdgeInsets.only(bottom: 7),
+    child: Text(text, style: const TextStyle(height: 1.35)),
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('খাদ্য চার্ট ও স্বাস্থ্য নির্দেশিকা')),
+      body: ListView(padding: const EdgeInsets.all(12), children: [
+        _section('১) ১০০ কেজি দানাদার খাদ্যের নমুনা অনুপাত', [
+          _line('ভাঙা ভুট্টা — ৩০ কেজি'),
+          _line('গমের ভুসি — ২৫ কেজি'),
+          _line('চালের কুঁড়া/রাইস পলিশ — ১৬ কেজি'),
+          _line('সরিষার খল — ১২ কেজি'),
+          _line('সয়াবিন মিল — ১৫ কেজি'),
+          _line('মিনারেল মিক্স — ১ কেজি'),
+          _line('DCP — ০.৫ কেজি'),
+          _line('লবণ — ০.৫ কেজি'),
+          const Divider(),
+          const Text('মোট = ১০০ কেজি', style: TextStyle(fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          _line('এটি প্রাথমিক নমুনা, চূড়ান্ত ফর্মুলা নয়। কাঁচামালের পুষ্টিমান, মিনারেল মিক্সের লেবেল, গরুর ওজন, দুধ ও গর্ভাবস্থা অনুযায়ী পুষ্টিবিদ/পশুচিকিৎসকের মাধ্যমে সমন্বয় করুন।'),
+        ], icon: Icons.scale),
+        _section('২) গরুর ধরন অনুযায়ী খাবার', [
+          _line('দুধেল গাভী: ভালো মানের সবুজ ঘাস ও শুকনা আঁশজাতীয় খাবার নিয়মিত দিন। দানাদার খাবারের পরিমাণ দুধ উৎপাদন, শরীরের ওজন ও ঘাসের মান অনুযায়ী ঠিক করুন। প্রচলিত প্রাথমিক হিসাব প্রায় প্রতি ২.৫–৩ লিটার দুধে ১ কেজি দানাদার; এটি সব গরুর জন্য একই নিয়ম নয়।'),
+          _line('গর্ভবতী গাভী: শেষ ২–৩ মাসে ভ্রূণের বৃদ্ধি ও শরীরের অবস্থা বিবেচনায় সুষম খাবার দিন। হঠাৎ অতিরিক্ত দানাদার বা ক্যালসিয়াম সাপ্লিমেন্ট দেবেন না।'),
+          _line('বাছুর: জন্মের পর দ্রুত শালদুধ নিশ্চিত করুন। বয়স অনুযায়ী দুধ, পরিষ্কার পানি, ভালো মানের calf starter ও নরম ঘাস ধীরে ধীরে শুরু করুন। দুধ ছাড়ানোর সময় বাছুরের খাবার গ্রহণ ও স্বাস্থ্য বিবেচনা করুন।'),
+          _line('বাড়ন্ত ষাঁড়/হিফার: পর্যাপ্ত আঁশ, শক্তি ও প্রোটিন দিন; নিয়মিত ওজন মেপে খাবার সমন্বয় করুন।'),
+          _line('সব গরুর জন্য: পরিষ্কার পানি সবসময়, খাবার পরিবর্তন ৭–১০ দিনে ধীরে ধীরে, ছত্রাক/পচা খাবার বর্জন করুন।'),
+        ], icon: Icons.restaurant),
+        _section('৩) টিকা ও প্রতিরোধমূলক স্বাস্থ্য পরিকল্পনা', [
+          _line('খামারের টিকা পরিকল্পনায় সাধারণত ক্ষুরা রোগ (FMD), বাদলা (BQ), তড়কা/হেমোরেজিক সেপটিসেমিয়া (HS), লাম্পি স্কিন ডিজিজ (LSD) এবং প্রয়োজন অনুযায়ী ব্রুসেলোসিস অন্তর্ভুক্ত হতে পারে।'),
+          _line('টিকার বয়স, ডোজ, পুনরায় দেওয়ার ব্যবধান ও মৌসুম স্থানীয় রোগ পরিস্থিতি, টিকার ব্র্যান্ড এবং সরকারি প্রাণিসম্পদ নির্দেশনার ওপর নির্ভর করে। তাই উপজেলা প্রাণিসম্পদ দপ্তর/রেজিস্টার্ড পশুচিকিৎসকের কাছ থেকে খামারভিত্তিক লিখিত ক্যালেন্ডার নিন।'),
+          _line('টিকা দেওয়ার তারিখ, গরুর ট্যাগ, টিকার নাম, ব্যাচ নম্বর, মেয়াদ ও পরবর্তী তারিখ অ্যাপের “রেকর্ড” বিভাগে সংরক্ষণ করুন। অসুস্থ বা জ্বরযুক্ত গরুকে টিকা দেওয়ার আগে চিকিৎসকের পরামর্শ নিন।'),
+        ], icon: Icons.vaccines),
+        _section('৪) সাধারণ রোগের সতর্ক লক্ষণ ও করণীয়', [
+          _line('জ্বর, খাবার বন্ধ, ঝিমুনি, দুধ কমে যাওয়া: তাপমাত্রা মাপুন, আলাদা পর্যবেক্ষণে রাখুন, পরিষ্কার পানি দিন এবং দ্রুত পশুচিকিৎসকের সঙ্গে যোগাযোগ করুন।'),
+          _line('মুখ/পায়ে ফোসকা বা অতিরিক্ত লালা: ক্ষুরা রোগের সন্দেহ হতে পারে। গরু চলাচল বন্ধ, আলাদা রাখুন এবং দ্রুত প্রাণিসম্পদ দপ্তরকে জানান।'),
+          _line('চামড়ায় গুটি/ফোলা, জ্বর: LSD-সহ বিভিন্ন রোগের লক্ষণ হতে পারে। আলাদা রাখুন, পোকামাকড় নিয়ন্ত্রণ করুন এবং চিকিৎসক ডাকুন।'),
+          _line('পেট ফুলে যাওয়া, শ্বাসকষ্ট, পড়ে থাকা, খিঁচুনি, রক্তপাত বা প্রসবের জটিলতা: জরুরি অবস্থা—অবিলম্বে পশুচিকিৎসক ডাকুন।'),
+          _line('নিজে থেকে অ্যান্টিবায়োটিক, স্টেরয়েড, ব্যথানাশক বা ইনজেকশনের ডোজ নির্ধারণ করবেন না। রোগ নির্ণয় ও ওজন অনুযায়ী চিকিৎসক ওষুধ দেবেন।'),
+        ], icon: Icons.health_and_safety),
+        _section('৫) দৈনিক ব্যবস্থাপনার চেকলিস্ট', [
+          _line('প্রতিদিন: খাবার-পানি গ্রহণ, জাবর কাটা, গোবর, চলাফেরা ও দুধের পরিবর্তন লক্ষ্য করুন।'),
+          _line('নিয়মিত: ওজন, শরীরের অবস্থা, খুর, কৃমিনাশক পরিকল্পনা, টিকা ও প্রজননের তারিখ রেকর্ড করুন।'),
+          _line('নতুন গরু আনলে: আলাদা রেখে পর্যবেক্ষণ ও স্বাস্থ্য পরীক্ষা করান।'),
+        ], icon: Icons.fact_check),
+        const Card(child: Padding(
+          padding: EdgeInsets.all(14),
+          child: Text('গুরুত্বপূর্ণ: এই নির্দেশিকা সাধারণ ব্যবস্থাপনার সহায়িকা। খাদ্যের চূড়ান্ত রেশন, টিকা ও রোগের চিকিৎসা গরুর বয়স, ওজন, গর্ভাবস্থা, স্থানীয় রোগ পরিস্থিতি এবং পশুচিকিৎসকের পরীক্ষার ভিত্তিতে নির্ধারণ করতে হবে।',
+            style: TextStyle(fontWeight: FontWeight.w600)),
+        )),
+      ]),
+    );
+  }
 }
 
 class MilkManagementPage extends StatefulWidget {
