@@ -1183,7 +1183,7 @@ class MilkManagementPage extends StatefulWidget {
 }
 
 class _MilkManagementPageState extends State<MilkManagementPage> {
-  late Future<List<Map<String, Object?>>> _records;
+  Future<List<Map<String, Object?>>> _records = Future.value([]);
   List<Map<String, Object?>> _animals = [];
   int? _selectedAnimalId;
   final _morning = TextEditingController();
@@ -1213,6 +1213,7 @@ class _MilkManagementPageState extends State<MilkManagementPage> {
       FROM milk_records LEFT JOIN animals ON animals.id = milk_records.animalId
       ORDER BY milk_records.milkDate DESC, milk_records.id DESC
     ''');
+    if (mounted) setState(() {});
   }
 
   Future<void> _addRecord() async {
@@ -1307,7 +1308,7 @@ class HealthManagementPage extends StatefulWidget {
   State<HealthManagementPage> createState() => _HealthManagementPageState();
 }
 class _HealthManagementPageState extends State<HealthManagementPage> {
-  late Future<List<Map<String, Object?>>> _records;
+  Future<List<Map<String, Object?>>> _records = Future.value([]);
   List<Map<String, Object?>> _animals = [];
   int? _animalId;
   String _type = 'চিকিৎসা';
@@ -1326,6 +1327,7 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
     final db = await FarmDatabase.instance.database;
     _animals = await FarmDatabase.instance.getAnimals();
     _records = db.rawQuery('SELECT health_records.*, animals.tag, animals.name FROM health_records LEFT JOIN animals ON animals.id = health_records.animalId ORDER BY health_records.recordDate DESC, health_records.id DESC');
+    if (mounted) setState(() {});
   }
   String _fmt(Object? value) {
     final d = DateTime.tryParse((value ?? '').toString());
