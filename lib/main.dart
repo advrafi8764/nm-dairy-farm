@@ -1673,7 +1673,7 @@ class _FarmAiPageState extends State<FarmAiPage> {
     });
   }
 
-  final _url = TextEditingController();
+  final _url = TextEditingController(text: 'https://nm-farm-ai-backend.onrender.com');
   final _token = TextEditingController();
   final _question = TextEditingController();
   bool _busy = false;
