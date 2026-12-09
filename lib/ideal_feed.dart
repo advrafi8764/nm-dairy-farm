@@ -1,127 +1,214 @@
 import 'package:flutter/material.dart';
 
-class IdealFeedPage extends StatelessWidget {
+class IdealFeedPage extends StatefulWidget {
   const IdealFeedPage({super.key});
 
-  static const _plans = <Map<String, String>>[
+  @override
+  State<IdealFeedPage> createState() => _IdealFeedPageState();
+}
+
+class _IdealFeedPageState extends State<IdealFeedPage> {
+  double _batchKg = 100;
+
+  // Draft formulas only. Final rations must be checked against ingredient analysis.
+  static const List<Map<String, dynamic>> _mixes = [
     {
       'title': 'দুধেল গাভী (৯–১২ লিটার/দিন)',
-      'target': 'প্রায় ৩০০–৪০০ কেজি প্রাপ্তবয়স্ক গাভীর জন্য প্রাথমিক নির্দেশনা',
-      'concentrate': 'প্রাথমিকভাবে ৪–৫ কেজি দানাদার/দিন; দুধ, শরীরের অবস্থা ও ঘাসের মান দেখে সমন্বয় করুন।',
-      'roughage': '১৫–২০ কেজি ভালো সবুজ ঘাস + ৩–৪ কেজি শুকনা খড়/দিন; মোট শুকনা পদার্থ গ্রহণ লক্ষ্য করে ঠিক করতে হবে।',
-      'mix': 'দানাদারে শক্তির উৎস (ভাঙা ভুট্টা), প্রোটিন (সয়াবিন মিল/সরিষার খল), আঁশ ও খনিজের ভারসাম্য রাখতে হবে।',
-      'note': 'সকাল-বিকাল ভাগ করে দিন। দুধ কমে গেলে বা গোবর পাতলা হলে রেশন পুনর্মূল্যায়ন করুন।',
+      'purpose': 'প্রাপ্তবয়স্ক গাভীর জন্য প্রাথমিক কনসেনট্রেট মিক্স',
+      'daily': 'প্রাথমিকভাবে ৪–৫ কেজি/দিন; দুধ, ওজন, ঘাস ও শরীরের অবস্থা দেখে সমন্বয় করুন।',
+      'items': [
+        ['ভাঙা ভুট্টা', 29.5],
+        ['গমের ভুসি', 29.5],
+        ['সরিষার খৈল', 20.0],
+        ['সয়াবিন মিল', 10.0],
+        ['রাইস পলিশ/কুঁড়া', 8.5],
+        ['DCP', 1.0],
+        ['লবণ', 0.5],
+        ['মিনারেল মিক্স', 1.0],
+      ],
+      'note': 'সকাল-বিকালে ভাগ করে দিন। ঘাসের পুষ্টিমান ও দুধের পরিমাণ অনুযায়ী পূর্ণ রেশন হিসাব করতে হবে।',
     },
     {
-      'title': 'গর্ভবতী গাভী (প্রথম ৬ মাস)',
-      'target': 'গাভীর ওজন ও শরীরের অবস্থা স্বাভাবিক থাকলে',
-      'concentrate': 'প্রায় ১.৫–২.৫ কেজি দানাদার/দিন; দুধ দিলে দুধের জন্য অতিরিক্ত প্রয়োজন হিসাব করুন।',
-      'roughage': '১৫–২০ কেজি ভালো সবুজ ঘাস এবং প্রয়োজনমতো ২–৪ কেজি খড়/দিন।',
-      'mix': 'শক্তি-প্রোটিন সুষম রাখুন; মিনারেল মিক্স ও লবণ পণ্যের লেবেল অনুযায়ী দিন।',
-      'note': 'অতিরিক্ত মোটা হতে দেবেন না। হঠাৎ খাদ্য পরিবর্তন করবেন না।',
+      'title': 'বাছুর স্টার্টার (৩–৬ মাস)',
+      'purpose': 'স্টার্টার খেতে শেখা ও দুধ ছাড়ানোর পর্যায়ের বাছুরের জন্য খসড়া',
+      'daily': 'অল্প দিয়ে শুরু করে ধীরে বাড়ান; বয়স, ওজন, দুধ গ্রহণ ও স্টার্টার খাওয়ার ওপর পরিমাণ নির্ভর করবে।',
+      'items': [
+        ['ভাঙা ভুট্টা', 30.0],
+        ['গমের ভুসি', 24.0],
+        ['সয়াবিন মিল', 20.0],
+        ['সরিষার খৈল', 15.0],
+        ['রাইস পলিশ/কুঁড়া', 8.5],
+        ['DCP', 1.0],
+        ['লবণ', 0.5],
+        ['মিনারেল মিক্স', 1.0],
+      ],
+      'note': 'এটি দুধের বিকল্প নয়। খুব ছোট বা দুধনির্ভর বাছুরকে শুধু এই মিক্সে রাখা যাবে না। পরিষ্কার পানি দিন।',
     },
     {
-      'title': 'গর্ভবতী গাভী (শেষ ২–৩ মাস)',
-      'target': 'ভ্রূণের দ্রুত বৃদ্ধির সময়',
-      'concentrate': 'সাধারণত ২–৩ কেজি দানাদার/দিন দিয়ে শুরু; গাভীর ওজন, BCS, ঘাস ও দুধ অনুযায়ী ভেট/পুষ্টিবিদের পরামর্শে ঠিক করুন।',
-      'roughage': 'ভালো মানের সবুজ ঘাস ও পরিষ্কার শুকনা খড়; পচা/ছত্রাকযুক্ত খাবার নয়।',
-      'mix': 'প্রোটিন, শক্তি, ক্যালসিয়াম-ফসফরাস ও ট্রেস মিনারেলের ভারসাম্য জরুরি।',
-      'note': 'নিজে থেকে ক্যালসিয়াম বা মিনারেল দ্বিগুণ করবেন না। প্রসবের আগের রেশন ধীরে বদলান।',
+      'title': 'বাড়ন্ত ষাঁড় / ওজন বৃদ্ধি',
+      'purpose': '৬ মাসের বেশি বয়সী বাড়ন্ত গরুর জন্য প্রাথমিক মিক্স',
+      'daily': 'ওজন, দৈনিক বৃদ্ধির লক্ষ্য ও ঘাসের মান অনুযায়ী পরিমাণ নির্ধারণ করুন।',
+      'items': [
+        ['ভাঙা ভুট্টা', 30.0],
+        ['গমের ভুসি', 29.0],
+        ['সরিষার খৈল', 18.0],
+        ['সয়াবিন মিল', 12.0],
+        ['রাইস পলিশ/কুঁড়া', 8.5],
+        ['DCP', 1.0],
+        ['লবণ', 0.5],
+        ['মিনারেল মিক্স', 1.0],
+      ],
+      'note': 'প্রতি ৩০ দিনে ওজন মাপুন। পর্যাপ্ত ঘাস, আঁশ ও পানি নিশ্চিত করুন; শুধু ভুট্টা বা খৈল বাড়াবেন না।',
     },
     {
-      'title': 'দুধ ছাড়ানো বাছুর (৩–৬ মাস)',
-      'target': 'বাছুরের ওজন ও starter গ্রহণ অনুযায়ী',
-      'concentrate': 'ভালো মানের calf starter প্রায় ১–২ কেজি/দিন; ধীরে ধীরে বাড়ান।',
-      'roughage': 'নরম, পরিষ্কার সবুজ ঘাস অল্প করে এবং সবসময় পরিষ্কার পানি।',
-      'mix': 'বাছুরের জন্য আলাদা calf starter দরকার; বড় গরুর দানাদার মিশ্রণ সরাসরি ব্যবহার করবেন না।',
-      'note': 'দুধ ছাড়ানোর আগে নিয়মিত starter খাওয়া ও সুস্থ থাকা নিশ্চিত করুন।',
-    },
-    {
-      'title': 'বাড়ন্ত বাছুর (৬–১২ মাস)',
-      'target': 'ওজন বৃদ্ধির লক্ষ্য অনুযায়ী',
-      'concentrate': 'প্রায় ১.৫–২.৫ কেজি/দিন; ওজন, দৈনিক বৃদ্ধি ও ঘাসের মান দেখে সমন্বয় করুন।',
-      'roughage': 'ভালো সবুজ ঘাস পর্যাপ্ত এবং ১–২ কেজি খড়/দিন, প্রয়োজন অনুযায়ী।',
-      'mix': 'ভাঙা ভুট্টা + গমের ভুসি + সয়াবিন মিল/সরিষার খল; প্রোটিন ও শক্তির ভারসাম্য যাচাই জরুরি।',
-      'note': 'প্রতি ৩০ দিনে ওজন নিন; খুব দ্রুত মোটা না করে নিয়মিত বৃদ্ধি লক্ষ্য করুন।',
-    },
-    {
-      'title': 'বাড়ন্ত ষাঁড় (১২ মাসের বেশি)',
-      'target': 'ওজন বৃদ্ধি ও শরীরের গঠন উন্নয়নের জন্য',
-      'concentrate': 'প্রায় ২–৩.৫ কেজি/দিন; ১৫০–২৫০ কেজি ওজনের মধ্যে প্রকৃত প্রয়োজন ভিন্ন হবে।',
-      'roughage': '১৫–২৫ কেজি সবুজ ঘাস এবং ২–৪ কেজি খড়/দিন, ঘাসের শুকনা পদার্থ অনুযায়ী।',
-      'mix': 'শক্তি ও প্রোটিনের ভারসাম্য; শুধু ভুট্টা বা শুধু খল বাড়াবেন না।',
-      'note': 'ওজন ও শরীরের অবস্থা মাসে একবার মেপে খাবার সমন্বয় করুন।',
-    },
-    {
-      'title': 'হিফার / ভবিষ্যৎ প্রজনন গাভী',
-      'target': 'প্রজনন বয়স ও কাঙ্ক্ষিত ওজন অর্জন',
-      'concentrate': 'প্রায় ১.৫–২.৫ কেজি/দিন; বয়স, ওজন ও দৈনিক বৃদ্ধির ভিত্তিতে নির্ধারণ করুন।',
-      'roughage': 'পর্যাপ্ত সবুজ ঘাস, সঙ্গে প্রয়োজনমতো শুকনা খড়।',
-      'mix': 'পরিমিত শক্তি, পর্যাপ্ত প্রোটিন, ক্যালসিয়াম-ফসফরাস ও ট্রেস মিনারেল।',
-      'note': 'অতিরিক্ত চর্বি জমতে দেবেন না; জাতভেদে প্রজননের লক্ষ্য ওজন আলাদা।',
-    },
-    {
-      'title': 'প্রসবের পর দুধেল গাভী',
-      'target': 'প্রসব-পরবর্তী প্রথম ৬–৮ সপ্তাহ',
-      'concentrate': 'প্রথমে অল্প দিয়ে শুরু করে ১০–১৪ দিনে ধীরে ধীরে পূর্ণ দানাদার রেশনে উঠুন; দুধের পরিমাণ অনুযায়ী হিসাব করুন।',
-      'roughage': 'উচ্চমানের সবুজ ঘাস ও পরিষ্কার খড়; পানি সবসময় সহজলভ্য রাখুন।',
-      'mix': 'শক্তি, প্রোটিন ও খনিজের ভারসাম্য; ক্ষুধা ও গোবর পর্যবেক্ষণ করুন।',
-      'note': 'খাবার বন্ধ, জ্বর, দুর্গন্ধযুক্ত স্রাব বা দুধ হঠাৎ কমলে দ্রুত পশুচিকিৎসক ডাকুন।',
+      'title': 'গর্ভবতী গাভী',
+      'purpose': 'বিশেষত গর্ভের শেষ ২–৩ মাসের জন্য খসড়া কনসেনট্রেট মিক্স',
+      'daily': 'গাভীর ওজন, গর্ভের মাস, শরীরের অবস্থা এবং দুধ দেয় কি না—এসব দেখে পশুপুষ্টিবিদের মাধ্যমে পরিমাণ ঠিক করুন।',
+      'items': [
+        ['ভাঙা ভুট্টা', 28.0],
+        ['গমের ভুসি', 34.0],
+        ['সরিষার খৈল', 20.0],
+        ['সয়াবিন মিল', 5.0],
+        ['রাইস পলিশ/কুঁড়া', 10.5],
+        ['DCP', 1.0],
+        ['লবণ', 0.5],
+        ['মিনারেল মিক্স', 1.0],
+      ],
+      'note': 'অতিরিক্ত মোটা হতে দেবেন না। প্রসবের আগে খাদ্য ধীরে পরিবর্তন করুন; DCP বা মিনারেল নিজের সিদ্ধান্তে বাড়াবেন না।',
     },
   ];
 
-  Widget _planCard(Map<String, String> plan) => Card(
-    margin: const EdgeInsets.only(bottom: 12),
-    child: Padding(
-      padding: const EdgeInsets.all(14),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(plan['title']!, style: const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 5),
-        Text(plan['target']!, style: const TextStyle(color: Colors.black54)),
-        const Divider(height: 20),
-        _row('দানাদার খাবার', plan['concentrate']!),
-        _row('সবুজ ঘাস ও খড়', plan['roughage']!),
-        _row('মিশ্রণের নীতি', plan['mix']!),
-        _row('বিশেষ নির্দেশনা', plan['note']!),
-      ]),
-    ),
-  );
+  Widget _buildMixCard(Map<String, dynamic> mix) {
+    final items = mix['items'] as List;
+    final totalPercent = items.fold<double>(
+      0,
+      (sum, item) => sum + (item[1] as num).toDouble(),
+    );
 
-  Widget _row(String label, String value) => Padding(
-    padding: const EdgeInsets.only(bottom: 9),
-    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text(label, style: const TextStyle(fontWeight: FontWeight.w600, color: Colors.green)),
-      const SizedBox(height: 2),
-      Text(value, style: const TextStyle(height: 1.35)),
-    ]),
-  );
+    return Card(
+      margin: const EdgeInsets.only(bottom: 14),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              mix['title'] as String,
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 5),
+            Text(mix['purpose'] as String),
+            const SizedBox(height: 12),
+            const Text(
+              'উপাদানভিত্তিক মিক্স চার্ট',
+              style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+            ),
+            const SizedBox(height: 6),
+            Table(
+              border: TableBorder.all(color: Colors.black12),
+              columnWidths: const {
+                0: FlexColumnWidth(2.5),
+                1: FlexColumnWidth(1),
+                2: FlexColumnWidth(1.2),
+              },
+              children: [
+                const TableRow(
+                  decoration: BoxDecoration(color: Color(0xFFE8F5E9)),
+                  children: [
+                    Padding(
+                      padding: EdgeInsets.all(7),
+                      child: Text('উপাদান', style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.all(7),
+                      child: Text('%', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                    Padding(
+                      padding: EdgeInsets.all(7),
+                      child: Text('কেজি', textAlign: TextAlign.center, style: TextStyle(fontWeight: FontWeight.bold)),
+                    ),
+                  ],
+                ),
+                ...items.map((item) {
+                  final percent = (item[1] as num).toDouble();
+                  return TableRow(
+                    children: [
+                      Padding(padding: const EdgeInsets.all(7), child: Text(item[0] as String)),
+                      Padding(padding: const EdgeInsets.all(7), child: Text(percent.toStringAsFixed(1), textAlign: TextAlign.center)),
+                      Padding(padding: const EdgeInsets.all(7), child: Text((percent * _batchKg / 100).toStringAsFixed(2), textAlign: TextAlign.center)),
+                    ],
+                  );
+                }),
+                TableRow(
+                  decoration: const BoxDecoration(color: Color(0xFFF1F8E9)),
+                  children: [
+                    const Padding(padding: EdgeInsets.all(7), child: Text('মোট', style: TextStyle(fontWeight: FontWeight.bold))),
+                    Padding(padding: const EdgeInsets.all(7), child: Text(totalPercent.toStringAsFixed(1), textAlign: TextAlign.center)),
+                    Padding(padding: const EdgeInsets.all(7), child: Text((totalPercent * _batchKg / 100).toStringAsFixed(2), textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.bold))),
+                  ],
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Text('দৈনিক খাওয়ানোর নির্দেশনা: ${mix['daily']}'),
+            const SizedBox(height: 6),
+            Text('বিশেষ নির্দেশনা: ${mix['note']}'),
+          ],
+        ),
+      ),
+    );
+  }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('গরুর ধরন অনুযায়ী আদর্শ খাদ্য তালিকা')),
-    body: ListView(padding: const EdgeInsets.all(12), children: [
-      const Card(child: Padding(
-        padding: EdgeInsets.all(14),
-        child: Text(
-          'এগুলো প্রাথমিক দৈনিক নির্দেশনার পরিসর—চূড়ান্ত রেশন নয়। গরুর বর্তমান ওজন, দুধ, গর্ভের মাস, শরীরের অবস্থা, ঘাসের শুকনা পদার্থ ও কাঁচামালের পুষ্টিমান অনুযায়ী হিসাব বদলাবে।',
-          style: TextStyle(fontWeight: FontWeight.w600),
-        ),
-      )),
-      ..._plans.map(_planCard),
-      const Card(child: Padding(
-        padding: EdgeInsets.all(14),
-        child: Text(
-          'আপনার খামারের উপকরণ: ভাঙা ভুট্টা, গমের ভুসি, রাইস পলিশ/কুঁড়া, সরিষার খল, সয়াবিন মিল, DCP, লবণ, মিনারেল মিক্স; সবুজ ঘাস: নেপিয়ার, পাকচং, জার্মান ঘাস। DDGS বাদ। ১০০ কেজির নির্দিষ্ট মিশ্রণ অনুপাত কাঁচামালের ল্যাব/লেবেল তথ্য ছাড়া চূড়ান্ত করা নিরাপদ নয়। মিনারেল মিক্স প্রস্তুতকারকের নির্দেশনা অনুসরণ করুন।',
-          style: TextStyle(height: 1.4),
-        ),
-      )),
-      const Card(child: Padding(
-        padding: EdgeInsets.all(14),
-        child: Text(
-          'চিকিৎসা/ওষুধ: রোগ নির্ণয়, ওজন ও দুধ/গর্ভাবস্থার অবস্থা অনুযায়ী রেজিস্টার্ড পশুচিকিৎসক ওষুধ ও ডোজ নির্ধারণ করবেন। অ্যাপের এই তালিকা চিকিৎসার প্রেসক্রিপশন নয়।',
-          style: TextStyle(height: 1.4),
-        ),
-      )),
-    ]),
-  );
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('আদর্শ খাদ্য ও Mix Chart')),
+      body: ListView(
+        padding: const EdgeInsets.all(12),
+        children: [
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('কত কেজি মিক্স তৈরি করবেন?', style: TextStyle(fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text('${_batchKg.toStringAsFixed(0)} কেজি'),
+                  Slider(
+                    value: _batchKg,
+                    min: 10,
+                    max: 500,
+                    divisions: 49,
+                    label: '${_batchKg.toStringAsFixed(0)} কেজি',
+                    onChanged: (value) => setState(() => _batchKg = value),
+                  ),
+                  const Text('স্লাইডার বদলালে প্রতিটি উপাদানের কেজি স্বয়ংক্রিয়ভাবে হিসাব হবে।'),
+                ],
+              ),
+            ),
+          ),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'সতর্কতা: এগুলো প্রাথমিক খসড়া অনুপাত, পরীক্ষিত বা ল্যাব-ফর্মুলেটেড পূর্ণ রেশন নয়। কাঁচামালের পুষ্টিমান, আর্দ্রতা, গরুর ওজন, দুধ, গর্ভাবস্থা ও ঘাসের পরিমাণ যাচাই করে পশুপুষ্টিবিদ/ভেটেরিনারিয়ানের অনুমোদন নিয়ে ব্যবহার করুন।',
+                style: TextStyle(height: 1.4, fontWeight: FontWeight.w600),
+              ),
+            ),
+          ),
+          ..._mixes.map(_buildMixCard),
+          const Card(
+            child: Padding(
+              padding: EdgeInsets.all(14),
+              child: Text(
+                'এই খসড়ায় DDGS নেই। মিনারেল মিক্স ১% রাখা হয়েছে—আপনার পণ্যের লেবেলে ভিন্ন নির্দেশ থাকলে লেবেল অনুসরণ করুন। DCP ও লবণের পরিমাণও স্থানীয় কাঁচামালের বিশ্লেষণ অনুযায়ী যাচাই করতে হবে।',
+                style: TextStyle(height: 1.4),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
