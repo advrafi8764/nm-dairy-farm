@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'breeding.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dart:async';
 import 'package:sqflite/sqflite.dart';
@@ -59,7 +60,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 9,
+      version: 10,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -81,6 +82,7 @@ class FarmDatabase {
         await _createHealthTable(db);
         await _createFinanceTable(db);
         await _createAiQueueTable(db);
+        await _createBreedingTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) await _createWeightTable(db);
@@ -91,6 +93,7 @@ class FarmDatabase {
         if (oldVersion < 7) await _upgradeSyncKeys(db);
         if (oldVersion < 8) await _upgradeUpdatedAt(db);
         if (oldVersion < 9) await _createAiQueueTable(db);
+        if (oldVersion < 10) await _createBreedingTable(db);
       },
     );
     return _db!;
@@ -242,6 +245,7 @@ class FarmDatabase {
         'milk_records': await children('milk_records'),
         'health_records': await children('health_records'),
         'finance_records': await children('finance_records'),
+        'breeding_records': await children('breeding_records'),
       };
     });
   }
@@ -310,10 +314,29 @@ class FarmDatabase {
       await mergeChildren('milk_records');
       await mergeChildren('health_records');
       await mergeChildren('finance_records');
+      await mergeChildren('breeding_records');
     });
     return changed;
   }
 
+
+  Future<void> _createBreedingTable(DatabaseExecutor db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS breeding_records(
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        animalId INTEGER NOT NULL,
+        eventType TEXT NOT NULL,
+        eventDate TEXT NOT NULL,
+        result TEXT,
+        details TEXT,
+        semenCode TEXT,
+        expectedCalvingDate TEXT,
+        createdAt TEXT NOT NULL,
+        updatedAt TEXT,
+        syncKey TEXT
+      )
+    ''');
+  }
 
   Future<void> _createAiQueueTable(DatabaseExecutor db) async {
     await db.execute('''
@@ -535,7 +558,7 @@ class _HomePageState extends State<HomePage> {
       appBar: AppBar(
         title: const Text('NM Dairy Farm'),
         centerTitle: true,
-        actions: [IconButton(tooltip: 'AI খামার বিশ্লেষণ', icon: const Icon(Icons.auto_awesome), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmAiPage()))), IconButton(tooltip: 'Wi-Fi Sync', icon: const Icon(Icons.sync), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LocalSyncPage())))],
+        actions: [IconButton(tooltip: 'প্রজনন ও গর্ভধারণ', icon: const Icon(Icons.pets_outlined), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const BreedingManagementPage()))), IconButton(tooltip: 'AI খামার বিশ্লেষণ', icon: const Icon(Icons.auto_awesome), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmAiPage()))), IconButton(tooltip: 'Wi-Fi Sync', icon: const Icon(Icons.sync), onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const LocalSyncPage())))],
       ),
       body: pages[_tab],
       bottomNavigationBar: NavigationBar(
