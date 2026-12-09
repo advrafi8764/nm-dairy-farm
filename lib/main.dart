@@ -64,7 +64,7 @@ class FarmDatabase {
     final dbPath = p.join(await getDatabasesPath(), 'nm_dairy_farm.db');
     _db = await openDatabase(
       dbPath,
-      version: 10,
+      version: 11,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE animals(
@@ -98,6 +98,7 @@ class FarmDatabase {
         if (oldVersion < 8) await _upgradeUpdatedAt(db);
         if (oldVersion < 9) await _createAiQueueTable(db);
         if (oldVersion < 10) await _createBreedingTable(db);
+        if (oldVersion < 11) await _upgradeHealthMedicineFields(db);
       },
     );
     return _db!;
@@ -199,9 +200,20 @@ class FarmDatabase {
         cost REAL NOT NULL DEFAULT 0,
         createdAt TEXT NOT NULL,
             updatedAt TEXT,
-            syncKey TEXT
+            syncKey TEXT,
+        dosage TEXT,
+        duration TEXT,
+        vetName TEXT
       )
     ''');
+  }
+
+  Future<void> _upgradeHealthMedicineFields(DatabaseExecutor db) async {
+    final columns = await db.rawQuery('PRAGMA table_info(health_records)');
+    final names = columns.map((c) => c['name']).toSet();
+    if (!names.contains('dosage')) await db.execute('ALTER TABLE health_records ADD COLUMN dosage TEXT');
+    if (!names.contains('duration')) await db.execute('ALTER TABLE health_records ADD COLUMN duration TEXT');
+    if (!names.contains('vetName')) await db.execute('ALTER TABLE health_records ADD COLUMN vetName TEXT');
   }
 
   Future<void> _createFinanceTable(DatabaseExecutor db) async {
@@ -1482,6 +1494,9 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
   final _title = TextEditingController();
   final _details = TextEditingController();
   final _cost = TextEditingController();
+  final _dosage = TextEditingController();
+  final _duration = TextEditingController();
+  final _vetName = TextEditingController();
   DateTime _date = DateTime.now();
   DateTime? _nextDate;
   static const _types = ['চিকিৎসা', 'টিকা', 'কৃমিনাশক', 'হিট/প্রজনন', 'গর্ভধারণ পরীক্ষা', 'প্রসব'];
@@ -1489,7 +1504,7 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
   @override
   void initState() { super.initState(); _load(); }
   @override
-  void dispose() { _title.dispose(); _details.dispose(); _cost.dispose(); super.dispose(); }
+  void dispose() { _title.dispose(); _details.dispose(); _cost.dispose(); _dosage.dispose(); _duration.dispose(); _vetName.dispose(); super.dispose(); }
   Future<void> _load() async {
     final db = await FarmDatabase.instance.database;
     _animals = await FarmDatabase.instance.getAnimals();
@@ -1506,7 +1521,7 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
       return;
     }
     _animalId = _animals.first['id'] as int;
-    _type = _types.first; _title.clear(); _details.clear(); _cost.clear();
+    _type = _types.first; _title.clear(); _details.clear(); _cost.clear(); _dosage.clear(); _duration.clear(); _vetName.clear();
     _date = DateTime.now(); _nextDate = null;
     final saved = await showModalBottomSheet<bool>(
       context: context, isScrollControlled: true,
@@ -1527,7 +1542,13 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
           const SizedBox(height: 10),
           TextField(controller: _title, decoration: const InputDecoration(labelText: 'ওষুধ/টিকা/ঘটনার নাম', border: OutlineInputBorder())),
           const SizedBox(height: 10),
-          TextField(controller: _details, maxLines: 2, decoration: const InputDecoration(labelText: 'বিবরণ/ডোজ/পরামর্শ (ঐচ্ছিক)', border: OutlineInputBorder())),
+          TextField(controller: _dosage, decoration: const InputDecoration(labelText: 'ওষুধের মাত্রা (পশুচিকিৎসকের নির্দেশ অনুযায়ী)', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _duration, decoration: const InputDecoration(labelText: 'কত দিন/কতবার (ঐচ্ছিক)', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _vetName, decoration: const InputDecoration(labelText: 'পশুচিকিৎসকের নাম/যোগাযোগ (ঐচ্ছিক)', border: OutlineInputBorder())),
+          const SizedBox(height: 10),
+          TextField(controller: _details, maxLines: 2, decoration: const InputDecoration(labelText: 'রোগের লক্ষণ/পরামর্শ/অন্যান্য বিবরণ', border: OutlineInputBorder())),
           const SizedBox(height: 10),
           TextField(controller: _cost, keyboardType: const TextInputType.numberWithOptions(decimal: true), decoration: const InputDecoration(labelText: 'খরচ (টাকা, ঐচ্ছিক)', border: OutlineInputBorder())),
           OutlinedButton(onPressed: () async {
@@ -1550,6 +1571,8 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
               'recordDate': DateFormat('yyyy-MM-dd').format(_date),
               'nextDate': _nextDate == null ? null : DateFormat('yyyy-MM-dd').format(_nextDate!),
               'title': _title.text.trim(), 'details': _details.text.trim(),
+              'dosage': _dosage.text.trim(), 'duration': _duration.text.trim(),
+              'vetName': _vetName.text.trim(),
               'cost': cost, 'createdAt': DateTime.now().toIso8601String(),
         'updatedAt': DateTime.now().toIso8601String(),
           'syncKey': newSyncKey()
@@ -1576,10 +1599,17 @@ class _HealthManagementPageState extends State<HealthManagementPage> {
           final animal = '${r['tag'] ?? 'গরু'} ${r['name'] ?? ''}';
           final next = r['nextDate'] == null ? '' : ' • পরবর্তী: ${_fmt(r['nextDate'])}';
           final details = (r['details'] ?? '').toString();
+          final dosage = (r['dosage'] ?? '').toString();
+          final duration = (r['duration'] ?? '').toString();
+          final vetName = (r['vetName'] ?? '').toString();
           return Card(child: ListTile(
             leading: const CircleAvatar(child: Icon(Icons.medical_services)),
             title: Text('${r['recordType']}: ${r['title']}'),
-            subtitle: Text('$animal • ${_fmt(r['recordDate'])}$next\nখরচ: ${((r['cost'] as num?) ?? 0).toStringAsFixed(2)} টাকা${details.isEmpty ? '' : '\\n$details'}'),
+            subtitle: Text('$animal • ${_fmt(r['recordDate'])}$next\nখরচ: ${((r['cost'] as num?) ?? 0).toStringAsFixed(2)} টাকা'
+              '${dosage.isEmpty ? '' : '\\nমাত্রা: $dosage'}'
+              '${duration.isEmpty ? '' : '\\nসময়কাল: $duration'}'
+              '${vetName.isEmpty ? '' : '\\nচিকিৎসক: $vetName'}'
+              '${details.isEmpty ? '' : '\\nবিবরণ: $details'}'),
             isThreeLine: true,
             trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () async {
               final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(title: const Text('রেকর্ড মুছবেন?'), actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('না')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('মুছুন'))]));
