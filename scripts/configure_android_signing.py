@@ -11,11 +11,18 @@ if gradle is None:
 text = gradle.read_text()
 
 if gradle.name.endswith(".kts"):
+    # Kotlin DSL imports must be at the very beginning of the script, before plugins {}.
+    text = re.sub(r"(?m)^import java\.(?:util\.Properties|io\.FileInputStream)\s*\n", "", text)
+    text = re.sub(r"(?m)^import java\.(?:util\.Properties|io\.FileInputStream)\s*$", "", text)
+    text = "import java.util.Properties\nimport java.io.FileInputStream\n\n" + text.lstrip()
+    text = text.replace("java.util.Properties()", "Properties()")
+    text = text.replace("java.io.FileInputStream(", "FileInputStream(")
+
     if "keystorePropertiesFile" not in text:
         block = """
-val keystoreProperties = java.util.Properties()
+val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 
 """
         match = re.search(r"(?s)plugins\s*\{.*?^\}", text, re.M)
