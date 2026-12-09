@@ -9,22 +9,17 @@ if gradle is None:
     raise SystemExit("No generated Android app Gradle file found")
 
 text = gradle.read_text()
-if "keystorePropertiesFile" not in text:
-    if gradle.name.endswith(".kts"):
-        header = """val keystoreProperties = java.util.Properties()
-val keystorePropertiesFile = rootProject.file("key.properties")
-keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
-
-"""
-    else:
-        header = """def keystoreProperties = new Properties()
-def keystorePropertiesFile = rootProject.file('key.properties')
-keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-
-"""
-    text = header + text
-
 if gradle.name.endswith(".kts"):
+    if "import java.util.Properties" not in text:
+        text = "import java.util.Properties\nimport java.io.FileInputStream\n\n" + text
+    if "keystorePropertiesFile" not in text:
+        header = """val keystoreProperties = Properties()
+val keystorePropertiesFile = rootProject.file("key.properties")
+keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+
+"""
+        text = header + text
+
     if 'create("release")' not in text:
         pattern = r"(\s*buildTypes\s*\{)"
         signing = '''
@@ -48,6 +43,13 @@ if gradle.name.endswith(".kts"):
     if switched == 0 and 'signingConfig = signingConfigs.getByName("release")' not in text:
         raise SystemExit("Could not switch Kotlin release build type to release signing")
 else:
+    if "keystorePropertiesFile" not in text:
+        header = """def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+
+"""
+        text = header + text
     if "signingConfigs {" not in text:
         pattern = r"(\s*buildTypes\s*\{)"
         signing = """
