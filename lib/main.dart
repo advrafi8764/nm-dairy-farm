@@ -6,6 +6,9 @@ import 'dart:async';
 import 'package:sqflite/sqflite.dart';
 import 'package:path/path.dart' as p;
 import 'package:intl/intl.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:share_plus/share_plus.dart';
+import 'package:cross_file/cross_file.dart';
 import 'dart:math';
 import 'dart:io';
 import 'dart:convert';
@@ -501,6 +504,59 @@ class _LocalSyncPageState extends State<LocalSyncPage>{
   }catch(e){setState(()=>status='Server চালু হয়নি: $e');}
   finally{if(mounted)setState(()=>busy=false);}
  }
+ Future<void> createBackup() async {
+  if (busy) return;
+  setState(() => busy = true);
+  try {
+   final payload = await FarmDatabase.instance.exportForSync();
+   final jsonText = const JsonEncoder.withIndent('  ').convert({
+    'backupVersion': 1, 'app': 'NM Farm Management',
+    'createdAt': DateTime.now().toIso8601String(), 'data': payload,
+   });
+   final dbDir = await getDatabasesPath();
+   final stamp = DateFormat('yyyyMMdd_HHmmss').format(DateTime.now());
+   final file = File(p.join(dbDir, 'NM-Farm-Backup-$stamp.json'));
+   await file.writeAsString(jsonText, flush: true);
+   await Share.shareXFiles([XFile(file.path)], text: 'NM Farm Management data backup');
+   if (mounted) setState(() => status = 'ব্যাকআপ তৈরি হয়েছে। Share মেনু থেকে Google Drive, email বা Files-এ সংরক্ষণ করুন।');
+  } catch (e) {
+   if (mounted) setState(() => status = 'ব্যাকআপ তৈরি হয়নি: $e');
+  } finally {
+   if (mounted) setState(() => busy = false);
+  }
+ }
+
+ Future<void> restoreBackup() async {
+  if (busy) return;
+  try {
+   final picked = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['json'], withData: true);
+   if (picked == null || picked.files.isEmpty) return;
+   final bytes = picked.files.single.bytes;
+   if (bytes == null) throw const FormatException('ফাইল পড়া যায়নি। আবার নির্বাচন করুন।');
+   final decoded = jsonDecode(utf8.decode(bytes));
+   if (decoded is! Map || decoded['data'] is! Map ||
+       (decoded['data'] as Map)['format'] != 'nm-farm-sync-v1') {
+    throw const FormatException('এটি NM Farm-এর বৈধ ব্যাকআপ ফাইল নয়।');
+   }
+   if (!mounted) return;
+   final yes = await showDialog<bool>(context: context, builder: (ctx) => AlertDialog(
+    title: const Text('ব্যাকআপ Restore করবেন?'),
+    content: const Text('ব্যাকআপের তথ্য বর্তমান তথ্যের সঙ্গে মিলিয়ে যোগ হবে। বর্তমান রেকর্ড সরাসরি মুছে ফেলা হবে না। Restore করার আগে নতুন ব্যাকআপ রাখুন।'),
+    actions: [
+     TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('বাতিল')),
+     FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Restore করুন')),
+    ],
+   ));
+   if (yes != true || !mounted) return;
+   setState(() { busy = true; status = 'ব্যাকআপ Restore হচ্ছে...'; });
+   final count = await FarmDatabase.instance.importForSync(Map<String, dynamic>.from(decoded['data'] as Map));
+   if (mounted) setState(() => status = 'Restore সম্পন্ন। নতুন/আপডেট হওয়া রেকর্ড: $count টি।');
+  } catch (e) {
+   if (mounted) setState(() => status = 'Restore হয়নি: $e');
+  } finally {
+   if (mounted) setState(() => busy = false);
+  }
+ }
  Future<void> sync() async{
   if(ip.text.trim().isEmpty||token.text.trim().isEmpty||busy)return;
   setState(()=>busy=true); HttpClient? client;
@@ -522,6 +578,13 @@ class _LocalSyncPageState extends State<LocalSyncPage>{
   appBar:AppBar(title:const Text('Wi-Fi / Hotspot Sync')),
   body:ListView(padding:const EdgeInsets.all(16),children:[
    const Text('১) প্রথম ফোনে Server চালু করুন। ২) দ্বিতীয় ফোনে একই Wi-Fi/হটস্পট ব্যবহার করে প্রথম ফোনের IP লিখুন। ৩) Sync চাপুন।'),
+   const SizedBox(height:16),
+   const Divider(),
+   const Text('ডেটা Backup ও Restore', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+   const SizedBox(height:8),
+   FilledButton.icon(onPressed:busy?null:createBackup,icon:const Icon(Icons.backup),label:const Text('Backup তৈরি ও Share করুন')),
+   const SizedBox(height:8),
+   OutlinedButton.icon(onPressed:busy?null:restoreBackup,icon:const Icon(Icons.settings_backup_restore),label:const Text('Backup ফাইল থেকে Restore করুন')),
    const SizedBox(height:16),
    FilledButton.icon(onPressed:busy?null:startHost,icon:const Icon(Icons.wifi_tethering),label:const Text('এই ফোনকে প্রধান Server করুন')),
    const SizedBox(height:16),
