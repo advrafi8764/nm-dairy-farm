@@ -1,77 +1,74 @@
 #!/usr/bin/env python3
-"""Apply persistent Android release signing to the Flutter-generated app."""
+"""Configure the Flutter-generated Android app to use the repository's release key."""
 from pathlib import Path
 import re
-import sys
 
 candidates = [Path("android/app/build.gradle.kts"), Path("android/app/build.gradle")]
-gradle = next((p for p in candidates if p.exists()), None)
+gradle = next((p for p in candidates if p.is_file()), None)
 if gradle is None:
     raise SystemExit("No generated Android app Gradle file found")
 
 text = gradle.read_text()
-if gradle.suffix == ".kts":
-    signing = """
-val keystoreProperties = java.util.Properties()
+if "keystorePropertiesFile" not in text:
+    if gradle.name.endswith(".kts"):
+        header = """val keystoreProperties = java.util.Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
-}
+keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+
 """
-    if "keystorePropertiesFile" not in text:
-        text = signing + "\n" + text
+    else:
+        header = """def keystoreProperties = new Properties()
+def keystorePropertiesFile = rootProject.file('key.properties')
+keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
+
+"""
+    text = header + text
+
+if gradle.name.endswith(".kts"):
     if 'create("release")' not in text:
-        text = re.sub(
-            r'(android\\s*\\{)',
-            r'''\\1
+        pattern = r"(\\s*buildTypes\\s*\\{)"
+        signing = '''
     signingConfigs {
         create("release") {
-            keyAlias = keystoreProperties["keyAlias"] as String?
-            keyPassword = keystoreProperties["keyPassword"] as String?
-            storeFile = keystoreProperties["storeFile"]?.let { file(it as String) }
-            storePassword = keystoreProperties["storePassword"] as String?
+            keyAlias = keystoreProperties["keyAlias"] as String
+            keyPassword = keystoreProperties["keyPassword"] as String
+            storeFile = file(keystoreProperties["storeFile"] as String)
+            storePassword = keystoreProperties["storePassword"] as String
         }
-    }''',
-            text,
-            count=1,
-        )
-    text = re.sub(
-        r'(buildTypes\\s*\\{\\s*release\\s*\\{)',
-        r'\\1\\n            signingConfig = signingConfigs.getByName("release")',
+    }
+'''
+        text, count = re.subn(pattern, signing + r"\\1", text, count=1)
+        if count != 1:
+            raise SystemExit("Could not locate buildTypes block in Kotlin Gradle file")
+    text, count = re.subn(
+        r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)',
+        'signingConfig = signingConfigs.getByName("release")',
         text,
-        count=1,
     )
 else:
-    signing = """
-def keystoreProperties = new Properties()
-def keystorePropertiesFile = rootProject.file('key.properties')
-if (keystorePropertiesFile.exists()) {
-    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
-}
-"""
-    if "keystorePropertiesFile" not in text:
-        text = signing + "\n" + text
-    if "create("release")" not in text and "release {" not in text:
-        text = re.sub(
-            r'(android\\s*\\{)',
-            r'''\\1
+    if "signingConfigs {" not in text:
+        pattern = r"(\\s*buildTypes\\s*\\{)"
+        signing = """
     signingConfigs {
         release {
             keyAlias keystoreProperties['keyAlias']
             keyPassword keystoreProperties['keyPassword']
-            storeFile keystoreProperties['storeFile'] ? file(keystoreProperties['storeFile']) : null
+            storeFile file(keystoreProperties['storeFile'])
             storePassword keystoreProperties['storePassword']
         }
-    }''',
-            text,
-            count=1,
-        )
-    text = re.sub(
-        r'(buildTypes\\s*\\{\\s*release\\s*\\{)',
-        r'\\1\\n            signingConfig signingConfigs.release',
+    }
+"""
+        text, inserted = re.subn(pattern, signing + r"\\1", text, count=1)
+        if inserted != 1:
+            raise SystemExit("Could not locate buildTypes block in Groovy Gradle file")
+    text, count = re.subn(
+        r"signingConfig\\s+signingConfigs\\.debug",
+        "signingConfig signingConfigs.release",
         text,
-        count=1,
     )
+
+if count == 0 and "signingConfigs.getByName(\"release\")" not in text and "signingConfig signingConfigs.release" not in text:
+    raise SystemExit("Could not switch release build type to the release signing config")
 
 gradle.write_text(text)
 print(f"Configured persistent release signing in {gradle}")
