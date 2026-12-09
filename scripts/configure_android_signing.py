@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configure the Flutter-generated Android app to use the repository's release key."""
+"""Configure Flutter-generated Android Gradle files for persistent release signing."""
 from pathlib import Path
 import re
 
@@ -9,16 +9,19 @@ if gradle is None:
     raise SystemExit("No generated Android app Gradle file found")
 
 text = gradle.read_text()
+
 if gradle.name.endswith(".kts"):
-    if "import java.util.Properties" not in text:
-        text = "import java.util.Properties\nimport java.io.FileInputStream\n\n" + text
     if "keystorePropertiesFile" not in text:
-        header = """val keystoreProperties = Properties()
+        block = """
+val keystoreProperties = java.util.Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
-keystoreProperties.load(FileInputStream(keystorePropertiesFile))
+keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
 
 """
-        text = header + text
+        match = re.search(r"(?s)plugins\s*\{.*?^\}", text, re.M)
+        if not match:
+            raise SystemExit("Could not locate plugins block in Kotlin Gradle file")
+        text = text[:match.end()] + "\n" + block + text[match.end():]
 
     if 'create("release")' not in text:
         pattern = r"(\s*buildTypes\s*\{)"
@@ -35,6 +38,7 @@ keystoreProperties.load(FileInputStream(keystorePropertiesFile))
         text, inserted = re.subn(pattern, signing + r"\1", text, count=1)
         if inserted != 1:
             raise SystemExit("Could not locate buildTypes block in Kotlin Gradle file")
+
     text, switched = re.subn(
         r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
         'signingConfig = signingConfigs.getByName("release")',
@@ -44,12 +48,18 @@ keystoreProperties.load(FileInputStream(keystorePropertiesFile))
         raise SystemExit("Could not switch Kotlin release build type to release signing")
 else:
     if "keystorePropertiesFile" not in text:
-        header = """def keystoreProperties = new Properties()
+        block = """
+def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 
 """
-        text = header + text
+        match = re.search(r"(?s)plugins\s*\{.*?^\}", text, re.M)
+        if match:
+            text = text[:match.end()] + "\n" + block + text[match.end():]
+        else:
+            text = block + text
+
     if "signingConfigs {" not in text:
         pattern = r"(\s*buildTypes\s*\{)"
         signing = """
@@ -65,6 +75,7 @@ keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
         text, inserted = re.subn(pattern, signing + r"\1", text, count=1)
         if inserted != 1:
             raise SystemExit("Could not locate buildTypes block in Groovy Gradle file")
+
     text, switched = re.subn(
         r"signingConfig\s+signingConfigs\.debug",
         "signingConfig signingConfigs.release",
