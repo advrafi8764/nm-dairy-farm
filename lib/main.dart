@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'breeding.dart';
+import 'ideal_feed.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'dart:async';
 import 'package:sqflite/sqflite.dart';
@@ -1178,8 +1179,8 @@ class _FeedManagementPageState extends State<FeedManagementPage> {
     body: Column(children: [
       const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 4), child: Card(child: ListTile(leading: Icon(Icons.grass, size: 34), title: Text('খাদ্য ব্যবস্থাপনা'), subtitle: Text('খাদ্যের নাম, পরিমাণ, তারিখ ও খরচ সংরক্ষণ করুন।')))),
       Padding(padding: const EdgeInsets.fromLTRB(16, 4, 16, 8), child: OutlinedButton.icon(
-        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const FarmGuidePage())),
-        icon: const Icon(Icons.menu_book), label: const Text('আদর্শ খাদ্য চার্ট ও স্বাস্থ্য নির্দেশিকা'),
+        onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const IdealFeedPage())),
+        icon: const Icon(Icons.menu_book), label: const Text('গরুর ধরন অনুযায়ী আদর্শ খাদ্য তালিকা'),
       )),
       Expanded(child: FutureBuilder<List<Map<String, Object?>>>(future: _records, builder: (context, snap) {
         if (snap.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
