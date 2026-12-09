@@ -26,7 +26,7 @@ keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 
 if gradle.name.endswith(".kts"):
     if 'create("release")' not in text:
-        pattern = r"(\\s*buildTypes\\s*\\{)"
+        pattern = r"(\s*buildTypes\s*\{)"
         signing = '''
     signingConfigs {
         create("release") {
@@ -37,17 +37,19 @@ if gradle.name.endswith(".kts"):
         }
     }
 '''
-        text, count = re.subn(pattern, signing + r"\\1", text, count=1)
-        if count != 1:
+        text, inserted = re.subn(pattern, signing + r"\1", text, count=1)
+        if inserted != 1:
             raise SystemExit("Could not locate buildTypes block in Kotlin Gradle file")
-    text, count = re.subn(
-        r'signingConfig\\s*=\\s*signingConfigs\\.getByName\\("debug"\\)',
+    text, switched = re.subn(
+        r'signingConfig\s*=\s*signingConfigs\.getByName\("debug"\)',
         'signingConfig = signingConfigs.getByName("release")',
         text,
     )
+    if switched == 0 and 'signingConfig = signingConfigs.getByName("release")' not in text:
+        raise SystemExit("Could not switch Kotlin release build type to release signing")
 else:
     if "signingConfigs {" not in text:
-        pattern = r"(\\s*buildTypes\\s*\\{)"
+        pattern = r"(\s*buildTypes\s*\{)"
         signing = """
     signingConfigs {
         release {
@@ -58,17 +60,16 @@ else:
         }
     }
 """
-        text, inserted = re.subn(pattern, signing + r"\\1", text, count=1)
+        text, inserted = re.subn(pattern, signing + r"\1", text, count=1)
         if inserted != 1:
             raise SystemExit("Could not locate buildTypes block in Groovy Gradle file")
-    text, count = re.subn(
-        r"signingConfig\\s+signingConfigs\\.debug",
+    text, switched = re.subn(
+        r"signingConfig\s+signingConfigs\.debug",
         "signingConfig signingConfigs.release",
         text,
     )
-
-if count == 0 and "signingConfigs.getByName(\"release\")" not in text and "signingConfig signingConfigs.release" not in text:
-    raise SystemExit("Could not switch release build type to the release signing config")
+    if switched == 0 and "signingConfig signingConfigs.release" not in text:
+        raise SystemExit("Could not switch Groovy release build type to release signing")
 
 gradle.write_text(text)
 print(f"Configured persistent release signing in {gradle}")
